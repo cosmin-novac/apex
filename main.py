@@ -42,6 +42,7 @@ from components.i18n import t, get_lang
 from components.tr_api import (ensure_playwright_browser, note_worker_started,
                                purge_persisted_portfolios)
 from core.seo import register_seo_routes
+from pages.stats import register_stats_routes
 
 log = logging.getLogger(__name__)
 log.info("Starting Apex application")
@@ -218,6 +219,8 @@ app.layout = dbc.Container([
     dcc.Store(id="mobile-sidebar-dummy"),
     # Sink for the last-page recorder below; nothing reads it.
     dcc.Store(id="last-page-noted", storage_type="memory"),
+    # Sink for the visit counter (assets/visit_counter.js); nothing reads it.
+    dcc.Store(id="visit-noted", storage_type="memory"),
     # Which page wrappers have been built. See mount_pages.
     dcc.Store(id="pages-mounted", data=[]),
     # Ticks the background prefetch: one page per tick, so the work is spread
@@ -377,6 +380,19 @@ app.clientside_callback(
         json.dumps([key for key, _fn, _paths in _PAGES]),
     ),
     [Output(f"page-wrap-{key}", "style") for key in _PAGE_KEYS],
+    Input("url", "pathname"),
+)
+
+
+app.clientside_callback(
+    """
+    function(pathname) {
+        const page = %s[pathname];
+        if (page && window.apexVisits) window.apexVisits.open(page);
+        return window.dash_clientside.no_update;
+    }
+    """ % json.dumps({p: key for key, _fn, paths in _PAGES for p in paths}),
+    Output("visit-noted", "data"),
     Input("url", "pathname"),
 )
 
@@ -556,6 +572,8 @@ def _sync_state():
 # robots.txt, sitemap.xml and llms.txt are generated from core/seo.py with the
 # canonical domain injected from APEX_CANONICAL_DOMAIN (no hardcoded host).
 register_seo_routes(server)
+# POST /api/visit counts, GET /stats shows the numbers to the operator.
+register_stats_routes(server)
 
 
 if __name__ == "__main__":

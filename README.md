@@ -113,6 +113,8 @@ except where noted for the feature you want to use.
 | `APEX_ASSET_CACHE_DIR` | no                  | Override the on-disk price cache directory used for backtesting. Defaults to `~/.apex/asset_cache`.                                                    |
 | `APEX_CANONICAL_DOMAIN`| self-hosting        | Canonical base URL injected into `robots.txt`, `sitemap.xml`, and `llms.txt`. Defaults to `https://apexportfolio.de`; **set it to your own domain.** |
 | `APEX_SITEMAP_LASTMOD` | no                  | `<lastmod>` date advertised in the sitemap. Defaults to `2026-06-04`.                                                                                 |
+| `APEX_STATS_KEY`       | visit statistics    | Access key for the numbers at `/stats`. Use a long random string. Without it, `/stats` returns 404. |
+| `APEX_STATS_DIR`       | no                  | Where the daily visit totals are kept. Defaults to `/home/apex_stats` on Azure App Service and `~/.apex/stats` elsewhere. |
 
 There are no Clerk, Azure storage, or database variables: Apex has no such
 dependencies.

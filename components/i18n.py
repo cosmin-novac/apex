@@ -877,6 +877,29 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "ml.caveat_coverage":      {"en": "A month ranks fewer than 500 members (about 350 in 2000, 495 from 2020 on) because some lack a price or a share count. The missing ones are mostly smaller early-2000s members, so the bottom of the corridor is the least certain part.",
                                 "de": "Pro Monat werden weniger als 500 Mitglieder bewertet (rund 350 im Jahr 2000, 495 ab 2020), weil einigen Kurs oder Aktienzahl fehlen. Es fehlen vor allem kleinere Mitglieder der frühen 2000er, das untere Bandende ist damit der unsicherste Teil."},
 
+    # ── Visit statistics (/stats) ───────────────────────────────────────
+    "stats.title":             {"en": "Apex usage",                  "de": "Nutzung von Apex"},
+    "stats.key":               {"en": "Access key",                  "de": "Zugangsschlüssel"},
+    "stats.show":              {"en": "Show the numbers",            "de": "Zahlen anzeigen"},
+    "stats.wrong_key":         {"en": "This access key is wrong.",   "de": "Dieser Zugangsschlüssel ist falsch."},
+    "stats.today":             {"en": "Visitors today",              "de": "Besucher heute"},
+    "stats.last_7":            {"en": "Visits in the last 7 days",   "de": "Besuche in den letzten 7 Tagen"},
+    "stats.last_30":           {"en": "Visits in the last 30 days",  "de": "Besuche in den letzten 30 Tagen"},
+    "stats.per_day":           {"en": "Visitors per day",            "de": "Besucher pro Tag"},
+    "stats.per_page":          {"en": "Visits per page in the last 30 days",
+                                "de": "Besuche pro Seite in den letzten 30 Tagen"},
+    "stats.day":               {"en": "Day",                         "de": "Tag"},
+    "stats.visitors":          {"en": "Visitors",                    "de": "Besucher"},
+    "stats.page":              {"en": "Page",                        "de": "Seite"},
+    "stats.opened":            {"en": "Opened",                      "de": "Geöffnet"},
+    "stats.used":              {"en": "Used",                        "de": "Benutzt"},
+    "stats.home":              {"en": "Home page",                   "de": "Startseite"},
+    "stats.table":             {"en": "Show as a table",             "de": "Als Tabelle anzeigen"},
+    "stats.empty":             {"en": "Nobody has been counted yet.", "de": "Bisher wurde niemand gezählt."},
+    "stats.since":             {"en": "First visit counted on {date}.", "de": "Erster gezählter Besuch am {date}."},
+    "stats.note":              {"en": "Each person counts once per day. Someone who comes on three days is three visits. A page counts as used once somebody clicks a control or types something on it. Visits from this browser are no longer counted.",
+                                "de": "Jede Person zählt einmal pro Tag. Wer an drei Tagen kommt, ergibt drei Besuche. Eine Seite gilt als benutzt, sobald jemand dort ein Bedienelement anklickt oder etwas eingibt. Besuche aus diesem Browser zählen ab jetzt nicht mehr mit."},
+
     # ── Landlord landing page (/mieteingangskontrolle) ─────────────────
     # Monitoring row labels
 }
