@@ -3,6 +3,7 @@ import json
 import os
 import re
 import logging
+import threading
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -41,6 +42,7 @@ from components.auth_modal import auth_modal, auth_user_area, register_auth_moda
 from components.i18n import t, get_lang
 from components.tr_api import (ensure_playwright_browser, note_worker_started,
                                purge_persisted_portfolios)
+from core.loading import LOADING_STYLE, boot_sign, page_loading
 from core.seo import register_seo_routes
 from pages.stats import register_stats_routes
 
@@ -50,18 +52,6 @@ log.info("Starting Apex application")
 # wrote it here, so it goes on the way up.
 purge_persisted_portfolios()
 note_worker_started()
-try:
-    ensure_playwright_browser()
-except Exception as exc:
-    log.warning("Playwright browser bootstrap failed during startup: %s", exc)
-
-# Warm the benchmark price cache in the background so the first /compare
-# visit draws its chart from disk/memory instead of waiting on Yahoo.
-try:
-    from components.benchmark_data import initialize_benchmarks
-    initialize_benchmarks()
-except Exception as exc:
-    log.warning("Benchmark cache warm-up failed during startup: %s", exc)
 
 app = dash.Dash(
     __name__,
@@ -73,6 +63,8 @@ app = dash.Dash(
     suppress_callback_exceptions=True,
     meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
     update_title=None,
+    # The scripts are 5 MB as they are and about 1.5 MB compressed.
+    compress=True,
 )
 
 # Web fonts load asynchronously (media="print" flip). As a plain stylesheet in
@@ -80,6 +72,9 @@ app = dash.Dash(
 # below them, so a slow or blocked fonts.googleapis.com froze the whole app,
 # which showed up as "the chart takes forever". Text renders in the fallback
 # font immediately and swaps when the webfonts arrive.
+#
+# The stylesheets sit in the body, below the loading sign. In the head they keep
+# the browser from drawing anything until all of them have arrived.
 _FONTS_HREF = ("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700"
                "&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap")
 app.index_string = f"""<!DOCTYPE html>
@@ -92,9 +87,11 @@ app.index_string = f"""<!DOCTYPE html>
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link rel="stylesheet" href="{_FONTS_HREF}" media="print" onload="this.media='all'">
         <noscript><link rel="stylesheet" href="{_FONTS_HREF}"></noscript>
-        {{%css%}}
+        {LOADING_STYLE}
     </head>
     <body>
+        {boot_sign()}
+        {{%css%}}
         {{%app_entry%}}
         <footer>
             {{%config%}}
@@ -174,7 +171,7 @@ def _active_page_key(pathname):
 # exist before anything is mounted into them so the clientside route switch
 # finds them on the very first render.
 content = html.Div(
-    [html.Div(id=f"page-wrap-{key}", style={"display": "none"}) for key in _PAGE_KEYS],
+    [html.Div(page_loading(), id=f"page-wrap-{key}", style={"display": "none"}) for key in _PAGE_KEYS],
     id="page-content", className="main-content")
 mobile_header = html.Div([
     html.Button(html.I(className="bi bi-list", style={"fontSize": "1.5rem"}), id="mobile-menu-btn", className="mobile-menu-btn", n_clicks=0),
@@ -347,7 +344,7 @@ def mount_pages(pathname, lang_data, _tick, mounted):
     if ctx.triggered_id == "lang-store":
         # Everything else has to be rebuilt in the new language, so the
         # prefetch goes back to work.
-        return ([fn(lang) if key == active else None for key, fn, _p in _PAGES]
+        return ([fn(lang) if key == active else page_loading() for key, fn, _p in _PAGES]
                 + [[active], False])
 
     mounted = list(mounted or [])
@@ -452,6 +449,21 @@ app.clientside_callback(
 )
 
 
+# The loading signs carry both languages and show the one of the document.
+app.clientside_callback(
+    """
+    function(lang) {
+        if (lang && lang.lang) lang = lang.lang;
+        if (lang === "de" || lang === "en") document.documentElement.lang = lang;
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("last-page-noted", "data", allow_duplicate=True),
+    Input("lang-store", "data"),
+    prevent_initial_call="initial_duplicate",
+)
+
+
 @app.callback(Output("lang-flag-icon", "children"), Input("lang-store", "data"))
 def update_lang_flag(lang_data):
     return "DE" if get_lang(lang_data) == "de" else "EN"
@@ -534,6 +546,56 @@ register_buy_rent_callbacks(app)
 register_megacap_callbacks(app)
 
 server = app.server
+
+# ── Work that waits for the serving process ──────────────────────────────
+# gunicorn runs with --preload: it imports this file in one process and then
+# forks the one that answers requests. A thread that was talking to Yahoo at
+# that moment stayed behind, but the lock it held was copied in the locked
+# state. In the serving process nobody could ever release it, so each chart
+# that needed index prices took one of the eight request threads for good, and
+# after a few visits the site answered nobody. So nothing starts before the
+# fork: the first request, which only the serving process sees, starts it.
+_warm_up_lock = threading.Lock()
+_warm_up_started = False
+
+
+def _warm_up():
+    try:
+        from components.benchmark_data import initialize_benchmarks
+        initialize_benchmarks()
+    except Exception as exc:
+        log.warning("Benchmark cache warm-up failed: %s", exc)
+    # On a fresh Azure container this installs system packages, which takes
+    # minutes. The Trade Republic login waits for it, the pages do not.
+    try:
+        ensure_playwright_browser()
+    except Exception as exc:
+        log.warning("Playwright browser bootstrap failed: %s", exc)
+
+
+@server.before_request
+def _start_warm_up():
+    global _warm_up_started
+    if _warm_up_started:
+        return
+    with _warm_up_lock:
+        if _warm_up_started:
+            return
+        _warm_up_started = True
+    threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
+
+
+@server.after_request
+def _cache_versioned_assets(response):
+    """Let the browser keep files whose address changes with their content.
+
+    Dash adds ?m=<time of change> to scripts and styles. Without this the
+    browser asks about each of them again on every visit, and the page waits.
+    """
+    if (response.status_code in (200, 304) and request.args.get("m")
+            and request.path.startswith("/assets/")):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 
 
 @server.route("/favicon.ico")

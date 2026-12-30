@@ -11,6 +11,8 @@ from urllib.parse import parse_qs
 
 _TRANSLATIONS: dict[str, dict[str, str]] = {
     # ── Navigation / Main ───────────────────────────────────────────────
+    "app.loading":              {"en": "Apex is loading …",          "de": "Apex wird geladen …"},
+    "app.page_loading":         {"en": "Loading the page …",         "de": "Die Seite wird geladen …"},
     "nav.tagline":              {"en": "Portfolio & Backtesting",    "de": "Portfolio & Backtesting"},
     "nav.portfolio_analysis":   {"en": "Portfolio Analysis",         "de": "Portfolio-Analyse"},
     "nav.backtesting":          {"en": "Backtesting",                "de": "Backtesting"},

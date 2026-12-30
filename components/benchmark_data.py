@@ -4,6 +4,7 @@ Pre-fetches and caches benchmark indices (S&P 500, DAX, MSCI World) for comparis
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Iterable, Tuple
@@ -187,8 +188,43 @@ def _save_cache():
         log.debug("Error saving benchmark cache: %s", e)
 
 
+# How long a chart waits for Yahoo, and how long it then does without.
+YAHOO_WAIT_SECONDS = 5
+YAHOO_PAUSE = timedelta(minutes=5)
+_yahoo_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yahoo")
+# Symbol -> time of the last failed fetch; "*" when Yahoo did not answer at all.
+_yahoo_failed: Dict[str, datetime] = {}
+
+
 def fetch_benchmark(symbol: str, start_date: datetime, end_date: datetime = None) -> Optional[pd.DataFrame]:
-    """Fetch benchmark data from Yahoo Finance."""
+    """Fetch benchmark data from Yahoo Finance, without waiting forever.
+
+    The server has eight request threads. If Yahoo is slow and every chart
+    waits for it, all eight are taken and no page opens for anyone. So a fetch
+    gets a few seconds, and after a failure the next ones skip Yahoo for a while.
+    """
+    now = datetime.now()
+    for key in ("*", symbol):
+        failed_at = _yahoo_failed.get(key)
+        if failed_at is not None and now - failed_at < YAHOO_PAUSE:
+            return None
+    try:
+        df = _yahoo_pool.submit(_fetch_from_yahoo, symbol, start_date, end_date).result(
+            timeout=YAHOO_WAIT_SECONDS)
+    except FutureTimeout:
+        log.warning("Yahoo did not answer within %s s", YAHOO_WAIT_SECONDS)
+        _yahoo_failed["*"] = datetime.now()
+        return None
+    except RuntimeError:
+        return None  # the server is shutting down
+    if df is None:
+        _yahoo_failed[symbol] = datetime.now()
+    else:
+        _yahoo_failed.pop(symbol, None)
+    return df
+
+
+def _fetch_from_yahoo(symbol: str, start_date: datetime, end_date: datetime = None) -> Optional[pd.DataFrame]:
     if end_date is None:
         end_date = datetime.now()
     
@@ -533,7 +569,9 @@ def get_benchmark_simulation(
                 history[-1]['value'],
             )
 
-    _sim_cache[cache_key] = results
+    # An index without prices is tried again next time, not left out for good.
+    if len(results) == len(symbols_list):
+        _sim_cache[cache_key] = results
     return results
 
 
