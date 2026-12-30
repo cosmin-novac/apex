@@ -9,6 +9,7 @@ import logging
 import ta
 import os
 import tempfile
+import threading
 import time
 from core.utils import *
 import yfinance as yf
@@ -249,7 +250,9 @@ def add_oscillators_quantiles(btc_data):
 
     return btc_data
 
-def add_historical_indicators(btc_data, is_btc=True):
+def add_historical_indicators(btc_data, is_btc=True, first_row=0):
+    """Add every indicator column. The slow power law columns are only filled
+    from ``first_row`` on, for a caller that already has the earlier ones."""
     btc_data['last_highest'] = btc_data['price'].cummax().shift(1)
     btc_data['last_lowest'] = btc_data['price'].cummin().shift(1)
     btc_data['sma_10'] = ta.trend.sma_indicator(btc_data['price'], window=10)
@@ -292,9 +295,9 @@ def add_historical_indicators(btc_data, is_btc=True):
     # BTC-specific indicators
     if is_btc:
         btc_data['days_since_last_halving'] = btc_data.index.to_series().apply(days_since_last_halving)
-        btc_data['power_law_price_1y_window'] = rolling_power_law_price_windowed(btc_data, window_size=365)
-        btc_data['power_law_price_4y_window'] = rolling_power_law_price_windowed(btc_data, window_size=365*4)
-        btc_data['power_law_price'] = rolling_power_law_price(btc_data)
+        btc_data['power_law_price_1y_window'] = rolling_power_law_price_windowed(btc_data, window_size=365, first_row=first_row)
+        btc_data['power_law_price_4y_window'] = rolling_power_law_price_windowed(btc_data, window_size=365*4, first_row=first_row)
+        btc_data['power_law_price'] = rolling_power_law_price(btc_data, first_row=first_row)
 
     return btc_data
 
@@ -837,10 +840,68 @@ def _download_asset(asset_ticker):
     return yf_data
 
 
+_BTC_COLUMNS = ['price', 'open', 'high', 'low', 'volume']
+
+
+def _recent_btc_prices(stored):
+    """Bitcoin days after the end of the stored file, from Yahoo.
+
+    None when Yahoo cannot be reached; the backtest then ends with the file.
+    """
+    yahoo = _download_asset("BTC-USD")
+    if yahoo is None or not set(_BTC_COLUMNS) <= set(yahoo.columns):
+        _log.warning("No recent Bitcoin prices; the data ends on %s", stored.index[-1].date())
+        return None
+    yahoo = yahoo[_BTC_COLUMNS].astype(float)
+    # The file counts volume in bitcoin on some exchanges, Yahoo in dollars on
+    # all of them. Bring Yahoo to the level of the file over the last shared
+    # year, or the first new day would look like a volume spike.
+    volume = yahoo['volume'] / yahoo['price']
+    shared = stored.index.intersection(yahoo.index)[-365:]
+    scale = (stored.loc[shared, 'volume'] / volume.loc[shared]).replace([np.inf, -np.inf], np.nan).median()
+    yahoo['volume'] = volume * (scale if pd.notna(scale) and scale > 0 else 1.0)
+    recent = yahoo[yahoo.index > stored.index[-1]]
+    return None if recent.empty else recent
+
+
+def _btc_prices():
+    """Daily Bitcoin prices up to today, without indicators."""
+    stored = pd.read_csv(PREPROC_FILENAME, parse_dates=['Date'], index_col='Date',
+                         usecols=['Date'] + _BTC_COLUMNS)[_BTC_COLUMNS]
+    recent = _recent_btc_prices(stored)
+    return stored if recent is None else pd.concat([stored, recent])
+
+
+_btc_cache = None                          # (last price row, DataFrame)
+_btc_lock = threading.Lock()
+
+
+def _load_btc_data():
+    """The stored Bitcoin file, continued with prices and indicators to today."""
+    global _btc_cache
+    with _btc_lock:
+        prices = _btc_prices()
+        key = (prices.index[-1], float(prices['price'].iloc[-1]))
+        if _btc_cache is None or _btc_cache[0] != key:
+            stored = pd.read_csv(PREPROC_FILENAME, parse_dates=['Date'], index_col='Date')
+            data = stored
+            if len(prices) > len(stored):
+                full = add_historical_indicators(prices.copy(), is_btc=True, first_row=len(stored))
+                data = pd.concat([stored, full.iloc[len(stored):]])
+            _btc_cache = (key, data)
+        return _btc_cache[1].copy()
+
+
+def warm_btc_prices():
+    """Fetch the recent Bitcoin prices in the background at startup, so the
+    first visit to the page does not wait for the download."""
+    threading.Thread(target=_download_asset, args=("BTC-USD",), daemon=True).start()
+
+
 def _load_asset_data(asset_ticker):
     """Return a DataFrame with indicators for the given ticker.
-    BTC-USD uses the local CSV + on-chain pipeline; everything else
-    comes from Yahoo Finance."""
+    BTC-USD starts with the stored file and continues with Yahoo Finance;
+    everything else comes from Yahoo Finance alone."""
     is_btc = asset_ticker.upper() in ("BTC-USD", "BTC")
 
     if is_btc:
@@ -865,7 +926,7 @@ def _load_asset_data(asset_ticker):
                 _log.error("Error loading BTC data: %s", e)
                 return None
         else:
-            data = pd.read_csv(PREPROC_FILENAME, parse_dates=['Date'], index_col='Date')
+            data = _load_btc_data()
         return data
     else:
         yf_data = _download_asset(asset_ticker)
@@ -964,7 +1025,7 @@ def register_callbacks(app):
         is_btc = ticker.upper() in ("BTC-USD", "BTC")
         if is_btc:
             if os.path.exists(PREPROC_FILENAME):
-                data = pd.read_csv(PREPROC_FILENAME, parse_dates=['Date'], index_col='Date')
+                data = _btc_prices()
             else:
                 data = _download_asset(ticker)
         else:

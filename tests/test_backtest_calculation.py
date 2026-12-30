@@ -228,3 +228,60 @@ def test_pattern_functions_run():
     assert utils.find_inverse_head_and_shoulders(data, window=1) == [(1, 3, 5)]
     assert utils.find_triple_top(data, window=1)
     assert isinstance(utils.find_triple_bottom(data, window=1), list)
+
+
+# ── Bitcoin: the stored file plus the days since ─────────────────────────
+
+@pytest.fixture
+def bitcoin(monkeypatch):
+    """Yahoo answers with the last stored 400 days and 60 new ones at
+    70,000, 70,100, ... dollars."""
+    stored = pd.read_csv(bt.PREPROC_FILENAME, parse_dates=["Date"], index_col="Date")
+    shared = stored[bt._BTC_COLUMNS].tail(400)
+    days = pd.date_range(stored.index[-1] + pd.Timedelta(days=1), periods=60, name="Date")
+    price = pd.Series([70_000.0 + 100 * n for n in range(60)], index=days)
+    new = pd.DataFrame({"price": price, "open": price - 50, "high": price + 200,
+                        "low": price - 200, "volume": shared["volume"].median()})
+    yahoo = pd.concat([shared, new])
+    # Dollars, on ten times as many exchanges.
+    yahoo["volume"] = yahoo["volume"] * yahoo["price"] * 10
+    monkeypatch.setattr(bt, "_btc_cache", None)
+    monkeypatch.setattr(bt, "_download_asset", lambda ticker: yahoo.copy())
+    return stored, new
+
+
+def test_bitcoin_continues_after_the_stored_file(bitcoin):
+    stored, new = bitcoin
+    data = bt._load_asset_data("BTC-USD")
+    pd.testing.assert_frame_equal(data.iloc[:len(stored)], stored, check_freq=False)
+    assert data.index[-1] == new.index[-1] and data.index.is_unique
+    assert data["price"].iloc[-1] == 75_900.0
+
+    last = data.iloc[-1]
+    assert last["sma_10"] == pytest.approx(sum(75_900 - 100 * n for n in range(10)) / 10)
+    assert last["last_highest"] == 75_800.0
+    assert last["power_law_price_4y_window"] > 0
+    assert last["days_since_last_halving"] == (new.index[-1] - pd.Timestamp("2024-04-20")).days
+    # Same unit as the file, so the change of source is no spike.
+    assert data["volume"].iloc[-1] == pytest.approx(new["volume"].iloc[-1])
+
+
+def test_new_indicator_rows_match_a_full_calculation():
+    stored = pd.read_csv(bt.PREPROC_FILENAME, parse_dates=["Date"], index_col="Date")
+    part = stored[bt._BTC_COLUMNS].tail(1600)
+    full = bt.add_historical_indicators(part.copy())
+    tail = bt.add_historical_indicators(part.copy(), first_row=1500)
+    pd.testing.assert_frame_equal(full.iloc[1500:], tail.iloc[1500:])
+
+
+def test_a_bitcoin_backtest_runs_on_the_new_days(bitcoin):
+    data = bt._load_asset_data("BTC-USD")
+    _, value = _run(data, invested=True, start="2024-03-05")
+    assert value.iloc[-1] == pytest.approx(1000 * 75_900 / 70_000)
+
+
+def test_without_yahoo_the_stored_file_still_works(monkeypatch):
+    monkeypatch.setattr(bt, "_btc_cache", None)
+    monkeypatch.setattr(bt, "_download_asset", lambda ticker: None)
+    assert bt._load_asset_data("BTC-USD").index[-1] == pd.Timestamp("2024-03-04")
+    assert bt._btc_prices().index[-1] == pd.Timestamp("2024-03-04")
