@@ -1,0 +1,21 @@
+/* Charts and lists that are still waiting for their data show a spinner
+   instead of an empty box. The spinner and its animation are defined in
+   core/loading.py. */
+.dash-graph--pending:not(:has(.main-svg)),
+#comparison-table-container[data-dash-is-loading="true"]:empty {
+    position: relative;
+    min-height: 120px;
+}
+.dash-graph--pending:not(:has(.main-svg))::before,
+#comparison-table-container[data-dash-is-loading="true"]:empty::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 3px solid rgba(99, 102, 241, .2);
+    border-top-color: #6366f1;
+    animation: apex-spin .9s linear infinite;
+}

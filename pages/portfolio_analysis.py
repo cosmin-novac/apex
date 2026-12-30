@@ -987,7 +987,7 @@ def layout(lang="en"):
                                 html.Div([
                                     html.Div(t("pa.portfolio_value", lang), className="text-muted small"),
                                     html.Div(id="portfolio-total-value", className="fs-2 fw-bold portfolio-hero-value sensitive sensitive-strong",
-                                             children=cu.fmt_eur(0, lang)),
+                                             children="--"),
                                     html.Div(id="portfolio-total-change", className="fs-6 sensitive", children=""),
                                 ], className="py-1"),
                             ], md=4, className="mb-2"),
@@ -3085,6 +3085,10 @@ def register_callbacks(app):
                         )
                     except Exception:
                         bench_simulations = {}
+                    if any(b not in bench_simulations for b in benchmarks):
+                        # Without prices for one of them the chart is not
+                        # final, so the next visit builds it again.
+                        cache_key = None
 
                 for bench in (benchmarks or []):
                     sim_data = bench_simulations.get(bench)
