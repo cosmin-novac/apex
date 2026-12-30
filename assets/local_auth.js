@@ -66,11 +66,14 @@
     return s;
   }
 
+  // The result has no prototype: on a plain object, a user called
+  // "constructor" would seem to exist already.
   function readAccounts() {
+    var accounts = Object.create(null);
     try {
-      return JSON.parse(window.localStorage.getItem(ACCOUNTS_KEY) || "{}") || {};
+      return Object.assign(accounts, JSON.parse(window.localStorage.getItem(ACCOUNTS_KEY) || "{}"));
     } catch (e) {
-      return {};
+      return accounts;
     }
   }
   function writeAccounts(obj) {
@@ -126,7 +129,6 @@
     var accounts = readAccounts();
     var best = null;
     for (var username in accounts) {
-      if (!accounts.hasOwnProperty(username)) continue;
       var acc = accounts[username];
       var raw = window.localStorage.getItem(SESSION_PREFIX + acc.uid);
       if (!raw) continue;
@@ -153,7 +155,11 @@
 
   function saveStaySession(uid, bits) {
     var payload = { bits: toB64(bits), exp: Date.now() + STAY_DAYS * 86400000 };
-    window.localStorage.setItem(SESSION_PREFIX + uid, JSON.stringify(payload));
+    try {
+      window.localStorage.setItem(SESSION_PREFIX + uid, JSON.stringify(payload));
+    } catch (e) {
+      /* storage full: the user is signed in, only not remembered */
+    }
   }
 
   window.apexAuth = {
@@ -175,7 +181,11 @@
       var uid = "u" + randomHex(15); // url-safe, matches tr_api _safe_user_id
 
       accounts[username] = { uid: uid, salt: toB64(salt), verifier: verifier, iter: PBKDF2_ITER };
-      writeAccounts(accounts);
+      try {
+        writeAccounts(accounts);
+      } catch (e) {
+        return { ok: false, error: "crypto_unavailable" }; // storage full or blocked
+      }
 
       var key = await importAesKey(bits);
       setActive(uid, username, key);
@@ -186,6 +196,7 @@
     login: async function (username, password, stay) {
       if (!hasCrypto()) return { ok: false, error: "crypto_unavailable" };
       username = normName(username);
+      if (!username || !password) return { ok: false, error: "missing_fields" };
       var accounts = readAccounts();
       var acc = accounts[username];
       if (!acc) return { ok: false, error: "no_account" };

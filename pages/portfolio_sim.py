@@ -17,6 +17,29 @@ _log = logging.getLogger(__name__)
 
 # ──────────────────────────────  SIMULATION  ──────────────────────────────
 
+class MarketDataUnavailable(Exception):
+    """The S&P 500 history could not be loaded, or holds no full year."""
+
+
+def sp500_annual_returns(start_year, today=None):
+    """Yearly S&P 500 returns, from ``start_year`` to the last full year.
+
+    A year's return needs the close of the year before, so the download
+    starts in the December before ``start_year``. The running year is left
+    out: its return so far covers only part of a year.
+    """
+    today = pd.Timestamp(today) if today is not None else pd.Timestamp.now()
+    data = yf.Ticker("^GSPC").history(start=f"{start_year - 1}-12-01")
+    if data is None or data.empty or 'Close' not in data.columns:
+        raise MarketDataUnavailable(start_year)
+    returns = data['Close'].resample('YE').last().pct_change().dropna()
+    returns = returns[(returns.index.year >= start_year)
+                      & (returns.index.year < today.year)]
+    if returns.empty:
+        raise MarketDataUnavailable(start_year)
+    return returns
+
+
 def simulate_portfolio(current_value, annual_growth_rate, withdrawal_type, annual_withdrawal,
                        years_to_simulate, tax_rate=0.25, tax_method='FIFO', sp500_start_year=None,
                        monthly_deposit=0.0, returns_sequence=None, min_withdrawal=0.0):
@@ -36,9 +59,7 @@ def simulate_portfolio(current_value, annual_growth_rate, withdrawal_type, annua
     if returns_sequence is not None:
         years_to_simulate = len(returns_sequence)
     elif sp500_start_year:
-        sp500 = yf.Ticker("^GSPC")
-        sp500_data = sp500.history(start=f"{sp500_start_year}-01-01")
-        annual_returns = sp500_data['Close'].resample('YE').last().pct_change().dropna()
+        annual_returns = sp500_annual_returns(sp500_start_year)
         years_to_simulate = len(annual_returns)
 
     rows = []
@@ -88,10 +109,14 @@ def simulate_portfolio(current_value, annual_growth_rate, withdrawal_type, annua
         withdrawal_amount = min(requested, max(0.0, affordable))
         taxes_paid = max(0.0, withdrawal_amount * tax_per_euro)
 
+        # The withdrawal and its tax are both paid by selling, so the cost
+        # basis shrinks by the share of the portfolio that was sold. The share
+        # is measured against the value at the sale, after the year's growth
+        # and deposits.
+        if current_value > 0:
+            sold = min(1.0, (withdrawal_amount + taxes_paid) / current_value)
+            cost_basis = max(0.0, cost_basis * (1.0 - sold))
         current_value = max(0.0, current_value - withdrawal_amount - taxes_paid)
-        if starting_value > 0:
-            drawn = min(1.0, withdrawal_amount / starting_value)
-            cost_basis = max(0.0, cost_basis - cost_basis * drawn)
 
         row = {
             "Year": year,
@@ -660,7 +685,7 @@ def layout(lang="en"):
                             html.Label(t("ps.sp500_start_year", lang), className="input-label"),
                             dcc.Dropdown(
                                 id="input-sp500-start-year",
-                                options=[{'label': str(y), 'value': y} for y in range(1928, 2026)],
+                                options=[{'label': str(y), 'value': y} for y in range(1928, pd.Timestamp.now().year)],
                                 value=1970, clearable=False, className="mb-2",
                             ),
                         ]),
@@ -681,7 +706,7 @@ def layout(lang="en"):
                         html.Label(t("ps.annual_withdrawal", lang), className="input-label"),
                         dbc.InputGroup([
                             dbc.Input(id="input-annual-withdrawal", type="number",
-                                      value=_DEFAULTS['withdrawal'], min=0),
+                                      value=_DEFAULTS['withdrawal'], min=0, step="any"),
                             dbc.InputGroupText(id="withdrawal-unit", children="€"),
                         ], size="sm", className="mb-3"),
 
@@ -980,10 +1005,17 @@ def register_callbacks(app):
             # Validate inputs
             if current_value is None or current_value < 0:
                 raise ValueError(t("ps.err_starting", lang))
-            if growth_rate is None:
+            # The growth field is hidden when past S&P 500 years are replayed,
+            # so an empty one must not stop that run. Losing more than 100 %
+            # in a year is impossible.
+            if time_frame == 'custom' and (growth_rate is None or growth_rate <= -100):
                 raise ValueError(t("ps.err_growth", lang))
             if withdrawal is None or withdrawal < 0:
                 raise ValueError(t("ps.err_withdrawal", lang))
+            # Switching the type from euros to percent keeps the number, and
+            # 30,000 % a year would empty any portfolio in the first year.
+            if wtype == 'percentage' and withdrawal > 100:
+                raise ValueError(t("ps.err_withdrawal_pct", lang))
             # The floor only applies to a percentage withdrawal.
             min_withdrawal = 0 if wtype != 'percentage' else (min_withdrawal or 0)
             if min_withdrawal < 0:
@@ -1003,12 +1035,6 @@ def register_callbacks(app):
             if monte_carlo:
                 if not years or years < 1 or years > MC_MAX_YEARS:
                     raise ValueError(t("ps.err_years", lang))
-                # Below -100 % a year would wipe out more than the position,
-                # and ln(1 + rate) has no answer for it. The input blocks it,
-                # but a forged value would otherwise surface a raw
-                # "math domain error" in place of a translated message.
-                if growth_rate <= -100:
-                    raise ValueError(t("ps.err_growth", lang))
                 if volatility is None or volatility < 0 or volatility > 100:
                     raise ValueError(t("ps.err_volatility", lang))
                 if mc_samples is None or mc_samples < 10 or mc_samples > MC_MAX_SAMPLES:
@@ -1029,7 +1055,7 @@ def register_callbacks(app):
                         t("ps.mc_results", lang))
 
             if time_frame == 'custom':
-                if not years or years < 1:
+                if not years or years < 1 or years > MC_MAX_YEARS:
                     raise ValueError(t("ps.err_years", lang))
                 df = simulate_portfolio(
                     current_value, growth_rate / 100, wtype, withdrawal,
@@ -1050,6 +1076,8 @@ def register_callbacks(app):
                     None, _HIDE, _SHOW, t("ps.breakdown", lang))
 
         except Exception as e:
+            if isinstance(e, MarketDataUnavailable):
+                e = t("ps.err_sp500_data", lang)
             _log.error("[Sim] failed: %s", e)
             _log.debug("simulation traceback", exc_info=True)
             # No auto-dismiss. With duration set, the Alert instance is reused

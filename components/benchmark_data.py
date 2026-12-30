@@ -40,6 +40,9 @@ CACHE_VALIDITY_HOURS = 24
 # Global cache
 _benchmark_cache: Dict[str, pd.DataFrame] = {}
 _cache_loaded = False
+# When the prices were last fetched, and when a refresh was last started.
+_cached_at: Optional[datetime] = None
+_refresh_started: Optional[datetime] = None
 _fetch_lock = threading.Lock()
 # Symbols whose history we already tried to extend backwards in this process,
 # so a benchmark that simply has no older data is not refetched on every call.
@@ -48,6 +51,18 @@ _history_extended: set = set()
 # In-memory memoization for DCA simulations (can be expensive on every callback).
 # Keyed by (symbols, history_sig, tx_sig)
 _sim_cache: Dict[Tuple[str, str, str], Dict[str, List[Dict]]] = {}
+
+
+def _trading_days(dates):
+    """Drop the time and the time zone, keeping the exchange's own date.
+
+    Yahoo stamps a daily close with midnight at the exchange. Converting that
+    to UTC first moves Frankfurt to the evening before, and leaves New York at
+    five in the morning, where a lookup by date misses it.
+    """
+    if getattr(dates, "tz", None) is not None:
+        dates = dates.tz_localize(None)
+    return dates.normalize()
 
 
 def _to_naive_timestamp(value):
@@ -66,15 +81,10 @@ def _normalize_benchmark_df(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame
         return None
     df = df.copy()
     if "Date" in df.columns:
-        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-        if getattr(df["Date"].dt, "tz", None) is not None:
-            df["Date"] = df["Date"].dt.tz_convert(None)
+        df["Date"] = _trading_days(pd.DatetimeIndex(pd.to_datetime(df["Date"], errors="coerce")))
         df = df.dropna(subset=["Date"]).set_index("Date")
     else:
-        idx = pd.to_datetime(df.index, errors="coerce")
-        if getattr(idx, "tz", None) is not None:
-            idx = idx.tz_convert(None)
-        df.index = idx
+        df.index = _trading_days(pd.DatetimeIndex(pd.to_datetime(df.index, errors="coerce")))
         df = df[~df.index.isna()]
     df = df.sort_index()
     if "Close" not in df.columns:
@@ -138,7 +148,7 @@ def _load_cache() -> Dict:
     good for drawing a chart right now, and a background refresh is kicked
     off instead of blocking the first chart render on a network fetch.
     """
-    global _benchmark_cache, _cache_loaded
+    global _benchmark_cache, _cache_loaded, _cached_at
 
     if BENCHMARK_CACHE_FILE.exists():
         try:
@@ -153,15 +163,38 @@ def _load_cache() -> Dict:
                     if df is not None and len(df) > 0:
                         _benchmark_cache[symbol] = df
             _cache_loaded = True
+            _cached_at = cached_at
             log.debug("Loaded benchmark cache with %s indices (age %.1f h)",
                       len(_benchmark_cache), age_hours)
-            if age_hours >= CACHE_VALIDITY_HOURS and _benchmark_cache:
-                threading.Thread(target=prefetch_all_benchmarks, daemon=True).start()
+            _refresh_if_stale()
             return data
         except Exception as e:
             log.debug("Error loading benchmark cache: %s", e)
 
     return {}
+
+
+def data_version() -> str:
+    """Changes when the index prices were fetched again."""
+    return _cached_at.isoformat() if _cached_at else ""
+
+
+def _refresh_if_stale():
+    """Start a background refresh once the prices are a day old.
+
+    Called on every read, because the server runs for weeks and loads the file
+    only once. A refresh that fails is tried again after an hour.
+    """
+    global _refresh_started
+    now = datetime.now()
+    if not _benchmark_cache:
+        return
+    if _cached_at is not None and now - _cached_at < timedelta(hours=CACHE_VALIDITY_HOURS):
+        return
+    if _refresh_started is not None and now - _refresh_started < timedelta(hours=1):
+        return
+    _refresh_started = now
+    threading.Thread(target=prefetch_all_benchmarks, daemon=True).start()
 
 
 def _save_cache():
@@ -178,7 +211,9 @@ def _save_cache():
                 benchmarks_data[symbol] = df_reset[['Date', 'Close']].to_dict('records')
         
         data = {
-            "cached_at": datetime.now().isoformat(),
+            # Saving one symbol does not make the others fresh, so this is
+            # the time of the last full fetch.
+            "cached_at": (_cached_at or datetime(2000, 1, 1)).isoformat(),
             "benchmarks": benchmarks_data
         }
         
@@ -245,22 +280,29 @@ def _fetch_from_yahoo(symbol: str, start_date: datetime, end_date: datetime = No
 # never triggers for normal use.
 def prefetch_all_benchmarks(years_back: int = 12):
     """Pre-fetch all benchmark data for the last N years."""
-    global _benchmark_cache
+    global _benchmark_cache, _cached_at
     
     with _fetch_lock:
         log.info("Pre-fetching benchmark data...")
         start_date = datetime.now() - timedelta(days=years_back * 365)
         end_date = datetime.now()
         
+        fetched = 0
         for symbol in BENCHMARKS.keys():
             log.info("  Fetching %s (%s)...", symbol, BENCHMARKS[symbol]['name'])
             df = fetch_benchmark(symbol, start_date, end_date)
             if df is not None and len(df) > 0:
                 _benchmark_cache[symbol] = df
+                # Replaced by the standard range, so it may be extended again.
+                _history_extended.discard(symbol)
+                fetched += 1
                 log.info("    Got %s data points", len(df))
             else:
                 log.info("    No data for %s", symbol)
         
+        if fetched:
+            _cached_at = datetime.now()
+            _sim_cache.clear()
         _save_cache()
         log.info("Benchmark pre-fetch complete")
 
@@ -281,6 +323,7 @@ def get_benchmark_data(symbol: str, start_date = None, end_date = None) -> Optio
     # Load cache if not already loaded
     if not _cache_loaded:
         _load_cache()
+    _refresh_if_stale()
     
     # Parse dates if strings
     if isinstance(start_date, str):
@@ -328,7 +371,15 @@ def get_benchmark_data(symbol: str, start_date = None, end_date = None) -> Optio
     
     df = fetch_benchmark(symbol, start_date, end_date)
     if df is not None:
-        _benchmark_cache[symbol] = df
+        # Add to what is stored. The requested window can be a few days, and
+        # replacing the whole history with it would empty the charts.
+        stored = _benchmark_cache.get(symbol)
+        if stored is not None and len(stored):
+            merged = pd.concat([stored, df])
+            stored = merged[~merged.index.duplicated(keep="last")].sort_index()
+        else:
+            stored = df
+        _benchmark_cache[symbol] = stored
         _save_cache()
     
     return df
@@ -420,7 +471,10 @@ def simulate_benchmark_investment(
     investment_timeline.sort(key=lambda x: x[0])
     
     # Get benchmark prices for the full date range
-    start_date = min(d for d, _ in investment_timeline)
+    # Closes are stamped at midnight, so a purchase at ten in the morning has to
+    # ask from before its own day. The extra week covers a first purchase on a
+    # weekend or holiday, which uses the last close before it.
+    start_date = pd.Timestamp(min(d for d, _ in investment_timeline)).normalize() - timedelta(days=7)
     end_date = max(history_dates)
 
     prices_df = get_benchmark_data(benchmark_symbol, start_date, end_date)

@@ -3,6 +3,7 @@ Internationalisation (i18n) module.
 Provides translations for EN and DE with a simple t(key, lang) lookup.
 """
 
+import re
 from urllib.parse import parse_qs
 
 # ── Translation dictionary ─────────────────────────────────────────────
@@ -21,29 +22,42 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "nav.riskbands":            {"en": "Exit Strategy Riskbands",   "de": "Ausstiegsstrategie Riskbands"},
     "nav.real_cost":            {"en": "The Real Cost",             "de": "Die wahren Kosten"},
     "nav.buy_rent":             {"en": "Buy or Rent",               "de": "Kaufen oder Mieten"},
-    "nav.login":                {"en": "Login",                     "de": "Melde dich an"},
+    "nav.login":                {"en": "Login",                     "de": "Anmelden"},
     "nav.logout":               {"en": "Logout",                    "de": "Abmelden"},
 
     # ── Local accounts (login / register) ───────────────────────────────
     "auth.login_title":         {"en": "Sign in",                   "de": "Anmelden"},
     "auth.register_title":      {"en": "Create account",            "de": "Konto erstellen"},
+    "auth.login_sub":           {"en": "Your account is saved in this browser.",
+                                 "de": "Dein Konto ist in diesem Browser gespeichert."},
+    "auth.register_sub":        {"en": "Choose a username and a password. We don't need an email address.",
+                                 "de": "Wähle einen Benutzernamen und ein Passwort. Eine E-Mail-Adresse brauchen wir nicht."},
     "auth.username":            {"en": "Username",                  "de": "Benutzername"},
     "auth.password":            {"en": "Password",                  "de": "Passwort"},
-    "auth.stay":                {"en": "Stay signed in",            "de": "Angemeldet bleiben"},
+    "auth.password2":           {"en": "Repeat password",           "de": "Passwort wiederholen"},
+    "auth.show_password":       {"en": "Show or hide password",     "de": "Passwort anzeigen oder verbergen"},
+    "auth.stay":                {"en": "Stay signed in for 30 days", "de": "30 Tage angemeldet bleiben"},
     "auth.sign_in":             {"en": "Sign in",                   "de": "Anmelden"},
     "auth.create":              {"en": "Create account",            "de": "Konto erstellen"},
-    "auth.to_register":         {"en": "No account yet? Create one","de": "Noch kein Konto? Erstellen"},
-    "auth.to_login":            {"en": "Already have an account? Sign in",
-                                 "de": "Schon ein Konto? Anmelden"},
-    "auth.local_note":          {"en": "Accounts live only in this browser and are protected by your password. If you lose your password, the data cannot be recovered.",
-                                 "de": "Konten werden nur in diesem Browser gespeichert und durch dein Passwort geschützt. Bei Verlust des Passworts sind die Daten nicht wiederherstellbar."},
+    "auth.ask_register":        {"en": "No account in this browser yet?",
+                                 "de": "Noch kein Konto in diesem Browser?"},
+    "auth.ask_login":           {"en": "Already have an account in this browser?",
+                                 "de": "Schon ein Konto in diesem Browser?"},
+    "auth.to_register":         {"en": "Create account",            "de": "Konto erstellen"},
+    "auth.to_login":            {"en": "Sign in",                   "de": "Anmelden"},
+    "auth.login_note":          {"en": "You can only sign in with this account in the browser where you created it.",
+                                 "de": "Du kannst dich mit diesem Konto nur in dem Browser anmelden, in dem du es erstellt hast."},
+    "auth.register_note":       {"en": "Write your password down. We don't know it and can't reset it if you forget it.",
+                                 "de": "Schreib dir dein Passwort auf. Wir kennen es nicht und können es nicht zurücksetzen, wenn du es vergisst."},
     "auth.err_missing_fields":  {"en": "Please enter a username and password.",
-                                 "de": "Bitte Benutzername und Passwort eingeben."},
-    "auth.err_user_exists":     {"en": "That username already exists on this browser.",
-                                 "de": "Diesen Benutzernamen gibt es in diesem Browser bereits."},
-    "auth.err_no_account":      {"en": "No such account on this browser. Create one instead?",
-                                 "de": "Kein solches Konto in diesem Browser. Stattdessen erstellen?"},
-    "auth.err_wrong_password":  {"en": "Wrong password.",           "de": "Falsches Passwort."},
+                                 "de": "Bitte gib Benutzername und Passwort ein."},
+    "auth.err_mismatch":        {"en": "The two passwords are different.",
+                                 "de": "Die beiden Passwörter sind verschieden."},
+    "auth.err_user_exists":     {"en": "That username already exists in this browser.",
+                                 "de": "Diesen Benutzernamen gibt es in diesem Browser schon."},
+    "auth.err_no_account":      {"en": "There is no account with this name in this browser.",
+                                 "de": "In diesem Browser gibt es kein Konto mit diesem Namen."},
+    "auth.err_wrong_password":  {"en": "Wrong password.",           "de": "Das Passwort ist falsch."},
     "auth.err_crypto":          {"en": "Secure storage is unavailable in this browser.",
                                  "de": "Sichere Speicherung ist in diesem Browser nicht verfügbar."},
     "nav.404_title":            {"en": "404 - Page Not Found",      "de": "404 - Seite nicht gefunden"},
@@ -83,17 +97,17 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
 
     # ── Portfolio Analysis ──────────────────────────────────────────────
     "pa.connect_tr":            {"en": "Connect to Trade Republic", "de": "Mit Trade Republic verbinden"},
-    "pa.demo_account":          {"en": "DEMO ACCOUNT",             "de": "DEMO-KONTO"},
-    "pa.demo_banner":           {"en": " - You are viewing sample data. ",
-                                 "de": " - Du siehst Beispieldaten. "},
+    "pa.demo_account":          {"en": "Demo account.",            "de": "Demo-Konto."},
+    "pa.demo_banner":           {"en": "You are viewing sample data.",
+                                 "de": "Du siehst Beispieldaten."},
     "pa.demo_login":            {"en": "Log in",                   "de": "Melde dich an"},
     "pa.demo_login_connected":   {"en": "Connect Trade Republic",  "de": "Verbinde Trade Republic"},
-    "pa.demo_suffix":           {"en": " and sync your Trade Republic account to see your real portfolio.",
-                                 "de": " und synchronisiere dein Trade Republic-Konto, um dein echtes Portfolio zu sehen."},
+    "pa.demo_suffix":           {"en": " and connect your Trade Republic account to see your real portfolio.",
+                                 "de": " und verbinde dein Trade-Republic-Konto, um dein echtes Portfolio zu sehen."},
     "pa.demo_suffix_connected": {"en": " to see your real portfolio.",
                                  "de": ", um dein echtes Portfolio zu sehen."},
-    "pa.local_only":            {"en": "🔒 Your data is stored only on this device, encrypted in your browser. It never leaves your browser and is never sent to any server.",
-                                 "de": "🔒 Deine Daten werden ausschließlich auf diesem Gerät gespeichert, verschlüsselt in deinem Browser. Sie verlassen deinen Browser nie und werden an keinen Server gesendet."},
+    "pa.local_only":            {"en": "We only keep your portfolio long term in your browser, encrypted with your password.",
+                                 "de": "Wir speichern dein Portfolio dauerhaft nur in deinem Browser, verschlüsselt mit deinem Passwort."},
     "pa.sync":                  {"en": "Sync",                     "de": "Sync"},
     "tr.saved_session":         {"en": "Saved session found, ",    "de": "Gespeicherte Sitzung gefunden, "},
     "tr.reconnect_now":         {"en": "reconnect without a new code",
@@ -266,6 +280,12 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "bt.tx_history":            {"en": "Transaction History",      "de": "Transaktionsverlauf"},
     "bt.no_data_error":         {"en": "Could not load data for '{ticker}'.",
                                  "de": "Daten für '{ticker}' konnten nicht geladen werden."},
+    "bt.err_inputs":            {"en": "Enter cash, trade size, start date and hold period. Cash and trade size must be above 0.",
+                                 "de": "Gib Kapital, Ordergröße, Startdatum und Haltedauer ein. Kapital und Ordergröße müssen über 0 liegen."},
+    "bt.err_start_date":        {"en": "The price data ends on {date}. Choose an earlier start date.",
+                                 "de": "Die Kursdaten enden am {date}. Wähle ein früheres Startdatum."},
+    "bt.err_rule":              {"en": "A rule compares values that do not go together. Check your buy and sell rules.",
+                                 "de": "Eine Regel vergleicht Werte, die nicht zusammenpassen. Prüfe deine Kauf- und Verkaufsregeln."},
     "bt.lump_sum":              {"en": "Lump Sum & Hold",          "de": "Einmalanlage & Halten"},
     "bt.monthly_dca":           {"en": "Monthly DCA",              "de": "Monatlicher Sparplan"},
     "bt.portfolio_value":       {"en": "Portfolio Value",          "de": "Portfoliowert"},
@@ -374,6 +394,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
                                  "de": "Wachstumsrate ist erforderlich"},
     "ps.err_withdrawal":        {"en": "Withdrawal must be ≥ 0",
                                  "de": "Entnahme muss ≥ 0 sein"},
+    "ps.err_withdrawal_pct":    {"en": "A percentage withdrawal must be between 0 and 100",
+                                 "de": "Eine prozentuale Entnahme muss zwischen 0 und 100 liegen"},
+    "ps.err_sp500_data":        {"en": "The S&P 500 data could not be loaded. Please try again later.",
+                                 "de": "Die Daten zum S&P 500 konnten nicht geladen werden. Bitte versuche es später noch einmal."},
     "ps.err_deposit":           {"en": "Monthly contribution must be ≥ 0",
                                  "de": "Monatliche Sparrate muss ≥ 0 sein"},
     "ps.err_years":             {"en": "Years to simulate must be between 1 and 100",
@@ -566,24 +590,23 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     # ── Bank Sync ───────────────────────────────────────────────────────
 
     # ── TR Connector ────────────────────────────────────────────────────
-    "tr.not_connected":         {"en": "Not Connected",             "de": "Nicht verbunden"},
-    "tr.secure_connection":     {"en": "Secure Connection",         "de": "Sichere Verbindung"},
-    "tr.secure_desc":           {"en": "Connects to Trade Republic using the official app flow. You'll receive a 4-digit code in your TR app.",
-                                 "de": "Verbindet sich über den offiziellen App-Flow mit Trade Republic. Du erhältst einen 4-stelligen Code in deiner TR-App."},
+    "tr.not_connected":         {"en": "Not connected",             "de": "Nicht verbunden"},
+    "tr.secure_desc":           {"en": "Enter the phone number and PIN of your Trade Republic account. Trade Republic then sends a 4-digit code to your app.",
+                                 "de": "Gib Telefonnummer und PIN deines Trade-Republic-Kontos ein. Trade Republic schickt dir dann einen 4-stelligen Code in die App."},
     "tr.saved_creds":           {"en": "Found saved credentials. ", "de": "Gespeicherte Zugangsdaten gefunden. "},
     "tr.click_reconnect":       {"en": "Click to reconnect",        "de": "Klicke zum erneuten Verbinden"},
-    "tr.phone":                 {"en": "Phone Number",              "de": "Telefonnummer"},
-    "tr.phone_ph":              {"en": "+49 XXX XXXXXXX",           "de": "+49 XXX XXXXXXX"},
-    "tr.pin":                   {"en": "Trade Republic PIN",        "de": "Trade Republic PIN"},
-    "tr.pin_ph":                {"en": "Your 4-digit TR PIN",       "de": "Deine 4-stellige TR-PIN"},
-    "tr.send_code":             {"en": "Send Verification Code",    "de": "Verifizierungscode senden"},
+    "tr.phone":                 {"en": "Phone number",              "de": "Telefonnummer"},
+    "tr.phone_ph":              {"en": "+49 151 23456789",          "de": "+49 151 23456789"},
+    "tr.pin":                   {"en": "Trade Republic PIN",        "de": "Trade-Republic-PIN"},
+    "tr.pin_ph":                {"en": "4 digits",                  "de": "4 Ziffern"},
+    "tr.send_code":             {"en": "Request code",              "de": "Code anfordern"},
     "tr.otp_instruction":       {"en": "Enter the 4-digit code from your Trade Republic app.",
-                                 "de": "Gib den 4-stelligen Code aus deiner Trade Republic-App ein."},
-    "tr.verify":                {"en": "Verify & Connect",          "de": "Verifizieren & Verbinden"},
+                                 "de": "Gib den 4-stelligen Code aus deiner Trade-Republic-App ein."},
+    "tr.verify":                {"en": "Connect",                   "de": "Verbinden"},
     "tr.back":                  {"en": "Back",                      "de": "Zurück"},
-    "tr.syncing":               {"en": "Syncing Portfolio Data",    "de": "Portfolio-Daten werden synchronisiert"},
-    "tr.syncing_desc":          {"en": "Fetching your positions, transactions, and price history...",
-                                 "de": "Positionen, Transaktionen und Kursverlauf werden geladen..."},
+    "tr.syncing":               {"en": "Loading your portfolio",    "de": "Dein Portfolio wird geladen"},
+    "tr.syncing_desc":          {"en": "We are fetching your positions, transactions and prices.",
+                                 "de": "Wir holen deine Positionen, Transaktionen und Kurse."},
     "tr.step_connected":        {"en": "Connected to Trade Republic",
                                  "de": "Mit Trade Republic verbunden"},
     "tr.step_positions":        {"en": "Fetching portfolio positions...",
@@ -591,8 +614,8 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "tr.step_transactions":     {"en": "Loading transaction history",
                                  "de": "Transaktionsverlauf wird geladen"},
     "tr.step_prices":           {"en": "Building price histories",  "de": "Kursverläufe werden erstellt"},
-    "tr.large_portfolio":       {"en": "This may take 30-60 seconds for large portfolios.",
-                                 "de": "Bei großen Portfolios kann dies 30-60 Sekunden dauern."},
+    "tr.large_portfolio":       {"en": "With a large portfolio this can take a minute or longer.",
+                                 "de": "Bei einem großen Portfolio kann das eine Minute oder länger dauern."},
     "tr.connected_success":     {"en": "Connected to Trade Republic!",
                                  "de": "Mit Trade Republic verbunden!"},
     "tr.refresh":               {"en": "Refresh",                   "de": "Aktualisieren"},
@@ -600,6 +623,29 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "tr.portfolio_value":       {"en": "Portfolio Value",           "de": "Portfoliowert"},
     "tr.cash":                  {"en": "cash",                      "de": "Kapital"},
     "tr.positions":             {"en": "positions",                 "de": "Positionen"},
+    "tr.code":                  {"en": "Code from the app",         "de": "Code aus der App"},
+    "tr.sending":               {"en": "Requesting code…",          "de": "Code wird angefordert…"},
+    "tr.verifying":             {"en": "Checking code…",            "de": "Code wird geprüft…"},
+    "tr.starting":              {"en": "Starting…",                 "de": "Wird gestartet…"},
+    "tr.st_connected":          {"en": "Connected",                 "de": "Verbunden"},
+    "tr.st_syncing":            {"en": "Loading data…",             "de": "Daten werden geladen…"},
+    "tr.st_refreshing":         {"en": "Refreshing data…",          "de": "Daten werden aktualisiert…"},
+    "tr.st_reconnecting":       {"en": "Reconnecting…",             "de": "Verbindung wird wiederhergestellt…"},
+    "tr.st_daily_prices":       {"en": "Loading daily prices…",     "de": "Tageskurse werden geladen…"},
+    "tr.st_code":               {"en": "Waiting for your code",     "de": "Wartet auf deinen Code"},
+    "tr.st_failed":             {"en": "Sync failed",               "de": "Abruf fehlgeschlagen"},
+    "tr.need_login":            {"en": "Please sign in to Apex before you connect Trade Republic.",
+                                 "de": "Bitte melde dich zuerst bei Apex an, bevor du Trade Republic verbindest."},
+    "tr.need_phone":            {"en": "Please enter your phone number.",
+                                 "de": "Bitte gib deine Telefonnummer ein."},
+    "tr.need_pin":              {"en": "Please enter your 4-digit PIN.",
+                                 "de": "Bitte gib deine 4-stellige PIN ein."},
+    "tr.need_code":             {"en": "Please enter the 4-digit code.",
+                                 "de": "Bitte gib den 4-stelligen Code ein."},
+    "tr.still_working":         {"en": "Still working, no update for {s} seconds",
+                                 "de": "Läuft noch, seit {s} Sekunden keine Meldung"},
+    "tr.last_update":           {"en": "Last update {s} seconds ago",
+                                 "de": "Letzte Meldung vor {s} Sekunden"},
     "tr.could_not_load":        {"en": "Could not load portfolio",  "de": "Portfolio konnte nicht geladen werden"},
 
     # ── Rule Builder ────────────────────────────────────────────────────
@@ -913,6 +959,129 @@ def t(key: str, lang: str = "de") -> str:
     if entry is None:
         return key
     return entry.get(lang, entry.get("en", key))
+
+
+# What components/tr_api.py reports, in German. It writes one English sentence
+# into a result or a progress file without knowing who reads it, so the
+# English wording is the key.
+_TR_MESSAGES_DE: dict[str, str] = {
+    "Sync finished but no data came back. Please try again.":
+        "Der Abruf ist fertig, aber es kamen keine Daten an. Bitte versuche es noch einmal.",
+    "The sync stopped without finishing. Please try again.":
+        "Der Abruf wurde vorzeitig beendet. Bitte versuche es noch einmal.",
+    "Trade Republic sync failed. Please try again.":
+        "Der Abruf bei Trade Republic ist fehlgeschlagen. Bitte versuche es noch einmal.",
+    "Reconnect failed":
+        "Die Verbindung konnte nicht wiederhergestellt werden.",
+    "Login failed":
+        "Die Anmeldung ist fehlgeschlagen.",
+    "Verification failed":
+        "Der Code konnte nicht geprüft werden.",
+    "Session expired - please log in again":
+        "Die Sitzung ist abgelaufen. Bitte melde dich noch einmal an.",
+    "Not connected":
+        "Nicht verbunden",
+    "No login in progress. Please start again.":
+        "Es läuft keine Anmeldung. Bitte fang noch einmal von vorne an.",
+    "Please enter your phone number.":
+        "Bitte gib deine Telefonnummer ein.",
+    "Please enter the 4-digit code from your TR app.":
+        "Bitte gib den 4-stelligen Code aus deiner TR-App ein.",
+    "Use international phone format, e.g. +49 151 23456789.":
+        "Bitte gib die Telefonnummer mit Ländervorwahl ein, zum Beispiel +49 151 23456789.",
+    "That phone number wasn't accepted. Use international format, e.g. +49 151 23456789.":
+        "Trade Republic hat die Telefonnummer nicht angenommen. Bitte gib sie mit Ländervorwahl ein, zum Beispiel +49 151 23456789.",
+    "Starting the Trade Republic login took too long. Please try again.":
+        "Die Anmeldung bei Trade Republic hat zu lange gedauert. Bitte versuche es noch einmal.",
+    "Trade Republic did not finish verifying the code in time. Please wait a moment and try again.":
+        "Trade Republic hat den Code nicht rechtzeitig geprüft. Bitte warte kurz und versuche es noch einmal.",
+    "Trade Republic portfolio sync timed out. Your login may still be valid; please retry the sync in a minute.":
+        "Der Abruf bei Trade Republic hat zu lange gedauert. Bitte versuche es in einer Minute noch einmal. Vielleicht bist du dort noch angemeldet.",
+    "Trade Republic returned an empty portfolio. Your session may have expired; please connect again and retry the sync.":
+        "Trade Republic hat ein leeres Portfolio geschickt. Vielleicht ist deine Sitzung abgelaufen. Bitte verbinde dich neu.",
+    "Trade Republic login could not start the browser runtime on this server. Install the Linux browser dependencies Playwright needs, then retry.":
+        "Auf diesem Server lässt sich der Browser für die Anmeldung nicht starten. Der Betreiber muss die Linux-Pakete für Playwright installieren.",
+    "The installed pytr package is too old. Install pytr 0.4.9 or newer.":
+        "Das installierte Paket pytr ist zu alt. Der Betreiber muss pytr 0.4.9 oder neuer installieren.",
+    "Trade Republic web login could not pass the server security check. Please wait a few minutes and try again.":
+        "Trade Republic hat die Anmeldung bei der Sicherheitsprüfung abgelehnt. Bitte warte ein paar Minuten und versuche es noch einmal.",
+    "Trade Republic rejected the portfolio data request because its interface changed. Please update Apex and try the sync again.":
+        "Trade Republic hat seine Schnittstelle geändert und den Abruf abgelehnt. Apex braucht dafür ein Update.",
+    "Trade Republic refused the login. This server could not start its browser runtime, so the login fell back to a simpler security check and Trade Republic rejected it. Installing the Playwright browser runtime on the host fixes this for good; until then a retry sometimes gets through.":
+        "Trade Republic hat die Anmeldung abgelehnt, weil dieser Server den Browser dafür nicht starten konnte. Der Betreiber muss den Browser für Playwright installieren. Manchmal klappt es auch bei einem weiteren Versuch.",
+    "Trade Republic rejected the web-login request. Please start the login again.":
+        "Trade Republic hat die Anmeldung abgelehnt. Bitte fang noch einmal von vorne an.",
+    "Trade Republic returned an empty response. The service may be temporarily unavailable or is rate-limiting logins - please wait a minute and try again.":
+        "Trade Republic hat eine leere Antwort geschickt. Bitte warte eine Minute und versuche es noch einmal.",
+    "Too many attempts. Please wait a few minutes before trying again.":
+        "Das waren zu viele Versuche. Bitte warte ein paar Minuten.",
+    "The verification code was invalid or has expired. Please request a new code.":
+        "Der Code ist falsch oder abgelaufen. Bitte fordere einen neuen Code an.",
+    "Trade Republic rejected the login request from this server (HTTP 401). Confirm the phone number and PIN once; if they work in Trade Republic's web app, wait a few minutes and retry because the server request may have been blocked.":
+        "Trade Republic hat die Anmeldung abgelehnt (HTTP 401). Bitte prüfe Telefonnummer und PIN. Wenn beide in der Web-App von Trade Republic funktionieren, warte ein paar Minuten und versuche es noch einmal.",
+    "Login was rejected. Please double-check your phone number and PIN.":
+        "Trade Republic hat die Anmeldung abgelehnt. Bitte prüfe Telefonnummer und PIN.",
+    "Trade Republic rejected the client version. Install pytr 0.4.9 or newer and restart the app.":
+        "Trade Republic lehnt diese Version ab. Der Betreiber muss pytr 0.4.9 oder neuer installieren und Apex neu starten.",
+    "Connection to Trade Republic failed. Please try again.":
+        "Die Verbindung zu Trade Republic ist fehlgeschlagen. Bitte versuche es noch einmal.",
+    "Connecting":
+        "Verbindung",
+    "Instruments":
+        "Wertpapiere",
+    "Transactions":
+        "Transaktionen",
+    "Price history":
+        "Kursverlauf",
+    "Live prices":
+        "Aktuelle Kurse",
+    "Portfolio history":
+        "Portfolioverlauf",
+    "Finishing":
+        "Abschluss",
+    "Sync":
+        "Abruf",
+    "Login":
+        "Anmeldung",
+    "Preparing the secure browser…":
+        "Browser wird vorbereitet…",
+    "Requesting the code from Trade Republic…":
+        "Code wird bei Trade Republic angefordert…",
+    "Code sent, check your Trade Republic app":
+        "Code gesendet, schau in deine Trade-Republic-App",
+    "Verifying the code…":
+        "Code wird geprüft…",
+    "Fetching portfolio…":
+        "Portfolio wird geladen…",
+    "Loading timeline…":
+        "Buchungen werden geladen…",
+    "Enriching trade details…":
+        "Käufe und Verkäufe werden ergänzt…",
+    "Building price histories…":
+        "Kursverläufe werden berechnet…",
+    "Fetching current prices…":
+        "Aktuelle Kurse werden geladen…",
+    "Calculating performance…":
+        "Rendite wird berechnet…",
+    "Downloading logos…":
+        "Logos werden geladen…",
+    "Starting…":
+        "Wird gestartet…",
+}
+
+
+def tr_message(text: str, lang: str = "de") -> str:
+    """A message from tr_api in the reader's language.
+
+    Text without a translation (a raw exception, a count) comes back as it is.
+    """
+    if lang != "de" or not text:
+        return text
+    if text in _TR_MESSAGES_DE:
+        return _TR_MESSAGES_DE[text]
+    # "3/39 positions" and "3 of 39" from the progress line.
+    text = re.sub(r"^(\d+/\d+) positions$", r"\1 Positionen", text)
+    return re.sub(r"^(\d+) of (\d+)$", r"\1 von \2", text)
 
 
 def get_lang_from_search(search: str = ""):

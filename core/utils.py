@@ -74,7 +74,7 @@ halving_dates = [
     datetime(2012, 11, 28),
     datetime(2016, 7, 9),
     datetime(2020, 5, 11),
-    datetime(2024, 5, 23)  # Projected date for the next halving
+    datetime(2024, 4, 20),
 ]
 
 def days_since_last_halving(date):
@@ -83,11 +83,12 @@ def days_since_last_halving(date):
             return (date - halving_dates[i]).days
     return None
 
-def rolling_power_law_price(btc_data, Ofst=0):  # '7D' for weekly
+def rolling_power_law_price(btc_data, Ofst=0, first_row=0):  # '7D' for weekly
         # Initialize a series to store predicted prices
     predicted_prices = pd.Series(index=btc_data.index, dtype=float)
     
-    for i in range(2, len(btc_data) + 1):  # Ensuring at least two data points for regression
+    # Every day needs its own fit, so days before first_row can be skipped.
+    for i in range(max(2, first_row + 1), len(btc_data) + 1):  # Ensuring at least two data points for regression
         # Current subset of data
         current_data = btc_data.iloc[:i]
         
@@ -117,11 +118,11 @@ def rolling_power_law_price(btc_data, Ofst=0):  # '7D' for weekly
     
     return predicted_prices
 
-def rolling_power_law_price_windowed(data, window_size=365):
+def rolling_power_law_price_windowed(data, window_size=365, first_row=0):
     # Initialize a series to store predicted prices
     predicted_prices = pd.Series(index=data.index, dtype=float)
     
-    for i in range(window_size - 1, len(data)):  # Adjust start index based on window size
+    for i in range(max(window_size - 1, first_row), len(data)):  # Adjust start index based on window size
         # Slice data for the current window
         window_data = data.iloc[i-window_size+1:i+1]
         prices = window_data['price'].replace(0, np.nan).ffill()
@@ -264,7 +265,7 @@ def find_inverse_head_and_shoulders(data, window=20):
     :param window: Lookback period for finding troughs.
     :return: Indices where an Inverse Head and Shoulders pattern might be forming.
     """
-    troughs_indices = find_peaks(-data, distance=window)[0]
+    troughs_indices = _find_peaks(-data, distance=window)[0]
     if len(troughs_indices) < 3:
         return []
 
@@ -287,7 +288,7 @@ def find_triple_top(data, window=20, tolerance=0.05):
     :param tolerance: Tolerance for the price difference between peaks.
     :return: Indices where a Triple Top pattern might be forming.
     """
-    peaks_indices = find_peaks(data, distance=window)[0]
+    peaks_indices = _find_peaks(data, distance=window)[0]
     potential_patterns = []
     # This simplified logic checks for three peaks of similar height
     for i in range(2, len(peaks_indices)):
@@ -305,8 +306,7 @@ def find_triple_bottom(data, window=20, tolerance=0.05):
     :param tolerance: Tolerance for the price difference between troughs.
     :return: Indices where a Triple Bottom pattern might be forming.
     """
-    from scipy.signal import find_peaks
-    troughs_indices = find_peaks(-data, distance=window)[0]
+    troughs_indices = _find_peaks(-data, distance=window)[0]
     potential_patterns = []
     # This simplified logic checks for three troughs of similar depth
     for i in range(2, len(troughs_indices)):

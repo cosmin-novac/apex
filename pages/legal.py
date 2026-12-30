@@ -4,14 +4,14 @@ from dash import dcc, html
 
 
 IMPRESSUM_DE = """
-**Angaben gemaess Paragraph 5 DDG (Digitale-Dienste-Gesetz)**
+**Angaben gemäß Paragraph 5 DDG (Digitale-Dienste-Gesetz)**
 
 **Fundation GmbH**  
 Hibbelenstr. 10  
-51107 Koeln  
+51107 Köln  
 Deutschland
 
-Geschaeftsfuehrer: Cosmin Novac  
+Geschäftsführer: Cosmin Novac  
 E-Mail: info@fundation.one  
 Internet: https://www.fundation.one
 
@@ -19,36 +19,36 @@ Internet: https://www.fundation.one
 Website: https://apexportfolio.de/
 
 **Steuerliche Angaben**  
-Zustaendiges Finanzamt: Finanzamt Koeln-Ost  
+Zuständiges Finanzamt: Finanzamt Köln-Ost  
 Umsatzsteuer-Identifikationsnummer: DE360847938
 
-Die Europaeische Kommission stellt eine Plattform zur aussergerichtlichen Online-Streitbeilegung bereit: https://ec.europa.eu/consumers/odr/  
+Die Europäische Kommission stellt eine Plattform zur außergerichtlichen Online-Streitbeilegung bereit: https://ec.europa.eu/consumers/odr/  
 Wir sind weder verpflichtet noch bereit, an einem Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
 
 ---
 
-**Verantwortlich fuer den Inhalt nach Paragraph 18 Abs. 2 MStV (Medienstaatsvertrag)**
+**Verantwortlich für den Inhalt nach Paragraph 18 Abs. 2 MStV (Medienstaatsvertrag)**
 
 Fundation GmbH  
 Hibbelenstr. 10  
-51107 Koeln  
+51107 Köln  
 Deutschland
 
 ---
 
-**Haftung fuer Inhalte**
+**Haftung für Inhalte**
 
-Die Inhalte dieser Seiten wurden mit groesster Sorgfalt erstellt. Fuer die Richtigkeit, Vollstaendigkeit und Aktualitaet der Inhalte koennen wir jedoch keine Gewaehr uebernehmen. Apex stellt Informationen, Analysen und Simulationen bereit, ersetzt aber keine Finanz-, Anlage-, Steuer- oder Rechtsberatung.
+Die Inhalte dieser Seiten wurden mit größter Sorgfalt erstellt. Für die Richtigkeit, Vollständigkeit und Aktualität der Inhalte können wir jedoch keine Gewähr übernehmen. Apex stellt Informationen, Analysen und Simulationen bereit, ersetzt aber keine Finanz-, Anlage-, Steuer- oder Rechtsberatung.
 
-Als Diensteanbieter sind wir nach den allgemeinen Gesetzen fuer eigene Inhalte auf diesen Seiten verantwortlich. Wir sind jedoch nicht verpflichtet, uebermittelte oder gespeicherte fremde Informationen zu ueberwachen oder nach Umstaenden zu forschen, die auf eine rechtswidrige Taetigkeit hinweisen. Bei Bekanntwerden entsprechender Rechtsverletzungen werden wir diese Inhalte umgehend entfernen.
+Als Diensteanbieter sind wir nach den allgemeinen Gesetzen für eigene Inhalte auf diesen Seiten verantwortlich. Wir sind jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen oder nach Umständen zu forschen, die auf eine rechtswidrige Tätigkeit hinweisen. Bei Bekanntwerden entsprechender Rechtsverletzungen werden wir diese Inhalte umgehend entfernen.
 
-**Haftung fuer Links**
+**Haftung für Links**
 
-Unser Angebot kann Links zu externen Webseiten Dritter enthalten. Auf deren Inhalte haben wir keinen Einfluss. Fuer die Inhalte der verlinkten Seiten ist stets der jeweilige Anbieter oder Betreiber verantwortlich.
+Unser Angebot kann Links zu externen Webseiten Dritter enthalten. Auf deren Inhalte haben wir keinen Einfluss. Für die Inhalte der verlinkten Seiten ist stets der jeweilige Anbieter oder Betreiber verantwortlich.
 
 **Urheberrecht**
 
-Die durch die Seitenbetreiber erstellten Inhalte und Werke auf diesen Seiten unterliegen dem deutschen Urheberrecht. Eine Vervielfaeltigung, Bearbeitung, Verbreitung oder sonstige Verwertung ausserhalb der Grenzen des Urheberrechts bedarf der schriftlichen Zustimmung des jeweiligen Autors bzw. Erstellers.
+Die durch die Seitenbetreiber erstellten Inhalte und Werke auf diesen Seiten unterliegen dem deutschen Urheberrecht. Eine Vervielfältigung, Bearbeitung, Verbreitung oder sonstige Verwertung außerhalb der Grenzen des Urheberrechts bedarf der schriftlichen Zustimmung des jeweiligen Autors bzw. Erstellers.
 """
 
 
@@ -102,35 +102,35 @@ The content and works created by the site operators are subject to German copyri
 
 
 PRIVACY_DE = """
-## Datenschutzerklaerung
+## Datenschutzerklärung
 
 **Stand:** 27. Dezember 2026
 
-Diese Datenschutzerklaerung erklaert, welche personenbezogenen Daten wir bei der Nutzung von Apex Portfolio ("Apex") verarbeiten, zu welchen Zwecken dies geschieht und welche externen Dienste dabei eingesetzt werden. Wir legen offen, welche Cloud-Dienste beteiligt sind, damit Sie eine informierte Entscheidung treffen koennen.
+Diese Datenschutzerklärung erklärt, welche personenbezogenen Daten wir bei der Nutzung von Apex Portfolio ("Apex") verarbeiten, zu welchen Zwecken dies geschieht und welche externen Dienste dabei eingesetzt werden. Wir legen offen, welche Cloud-Dienste beteiligt sind, damit Sie eine informierte Entscheidung treffen können.
 
 ## Verantwortlicher
 
 Fundation GmbH  
 Hibbelenstr. 10  
-51107 Koeln  
+51107 Köln  
 Deutschland
 
 Vertretungsberechtigt: Cosmin Novac  
 E-Mail: info@fundation.one  
 Impressum: https://apexportfolio.de/impressum
 
-## Grundsatz: ausschliesslich lokale Speicherung
+## Grundsatz: ausschließlich lokale Speicherung
 
-Apex ist so gestaltet, dass Ihre Portfolio- und Zugangsdaten **ausschliesslich in Ihrem Browser** verbleiben. Eine Anmeldung ist nicht erforderlich, und es findet **keine** Speicherung dieser Daten in einem Cloud-Speicher statt.
+Apex ist so gestaltet, dass Ihre Portfolio- und Zugangsdaten **ausschließlich in Ihrem Browser** verbleiben. Eine Anmeldung ist nicht erforderlich, und es findet **keine** Speicherung dieser Daten in einem Cloud-Speicher statt.
 
-- Ihre synchronisierten Portfolio-Daten und Ihre verschluesselten Trade-Republic-Zugangsdaten werden ausschliesslich lokal in Ihrem Browser (verschluesseltes localStorage) gespeichert.
-- Es erfolgt keine geraeteuebergreifende Speicherung; loeschen Sie Ihren Browser-Speicher, sind diese Daten entfernt.
+- Ihre synchronisierten Portfolio-Daten und Ihre verschlüsselten Trade-Republic-Zugangsdaten werden ausschließlich lokal in Ihrem Browser (verschlüsseltes localStorage) gespeichert.
+- Es erfolgt keine geräteübergreifende Speicherung; löschen Sie Ihren Browser-Speicher, sind diese Daten entfernt.
 
-Eine Synchronisierung laeuft auf unserem Server, weil die Verbindung zu Trade Republic nicht aus Ihrem Browser heraus aufgebaut werden kann. Waehrenddessen haelt der Server die Sitzungsdaten und die abgerufenen Daten im Arbeitsspeicher, und er behaelt danach eine Arbeitskopie im Arbeitsspeicher, damit die aufgerufenen Seiten dargestellt werden koennen, ohne Ihr Portfolio hin- und herzusenden. Nichts davon wird auf die Festplatte des Servers geschrieben, und alles ist nach einem Neustart des Prozesses verschwunden. Die Sitzungs-Cookies liegen nur fuer die Dauer einer Synchronisierung im Arbeitsspeicher-Verzeichnis und werden danach entfernt; die dauerhafte Kopie liegt verschluesselt in Ihrem Browser und wird zu Beginn der naechsten Synchronisierung an den Server zurueckgegeben. Dauerhaft festgehalten wird auf dem Server nur, wie weit eine Synchronisierung gekommen ist, wann sie begann und ob sie erfolgreich war: weder Wertpapiere noch Stueckzahlen oder Betraege kommen darin vor, und dasselbe gilt fuer unsere Server-Logs (siehe "Hosting und Server-Logs" sowie "Trade-Republic-Synchronisierung").
+Eine Synchronisierung läuft auf unserem Server, weil die Verbindung zu Trade Republic nicht aus Ihrem Browser heraus aufgebaut werden kann. Währenddessen hält der Server die Sitzungsdaten und die abgerufenen Daten im Arbeitsspeicher, und er behält danach eine Arbeitskopie im Arbeitsspeicher, damit die aufgerufenen Seiten dargestellt werden können, ohne Ihr Portfolio hin- und herzusenden. Nichts davon wird auf die Festplatte des Servers geschrieben, und alles ist nach einem Neustart des Prozesses verschwunden. Die Sitzungs-Cookies liegen nur für die Dauer einer Synchronisierung im Arbeitsspeicher-Verzeichnis und werden danach entfernt; die dauerhafte Kopie liegt verschlüsselt in Ihrem Browser und wird zu Beginn der nächsten Synchronisierung an den Server zurückgegeben. Dauerhaft festgehalten wird auf dem Server nur, wie weit eine Synchronisierung gekommen ist, wann sie begann und ob sie erfolgreich war: weder Wertpapiere noch Stückzahlen oder Beträge kommen darin vor, und dasselbe gilt für unsere Server-Logs (siehe "Hosting und Server-Logs" sowie "Trade-Republic-Synchronisierung").
 
 ## Welche Daten wir verarbeiten
 
-Je nach Nutzung von Apex koennen insbesondere folgende Daten verarbeitet werden:
+Je nach Nutzung von Apex können insbesondere folgende Daten verarbeitet werden:
 
 - technische Zugriffsdaten wie IP-Adresse, Zeitpunkt des Abrufs, Browser, Betriebssystem und angefragte URL,
 - Portfolio-, Positions-, Cash- und Transaktionsdaten, wenn Sie eine Trade-Republic-Synchronisierung starten,
@@ -139,60 +139,60 @@ Je nach Nutzung von Apex koennen insbesondere folgende Daten verarbeitet werden:
 
 ## Zwecke und Rechtsgrundlagen
 
-Wir verarbeiten Daten, um Apex bereitzustellen, Portfolio-Synchronisierung und Analysen auszufuehren, die Sicherheit der Anwendung zu gewaehrleisten und Anfragen zu beantworten.
+Wir verarbeiten Daten, um Apex bereitzustellen, Portfolio-Synchronisierung und Analysen auszuführen, die Sicherheit der Anwendung zu gewährleisten und Anfragen zu beantworten.
 
-Rechtsgrundlagen sind insbesondere Vertragserfuellung und vorvertragliche Massnahmen nach Art. 6 Abs. 1 lit. b DSGVO, berechtigte Interessen nach Art. 6 Abs. 1 lit. f DSGVO sowie, soweit erforderlich, Ihre Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO (z. B. bei Nutzung optionaler KI-Funktionen).
+Rechtsgrundlagen sind insbesondere Vertragserfüllung und vorvertragliche Maßnahmen nach Art. 6 Abs. 1 lit. b DSGVO, berechtigte Interessen nach Art. 6 Abs. 1 lit. f DSGVO sowie, soweit erforderlich, Ihre Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO (z. B. bei Nutzung optionaler KI-Funktionen).
 
 ## Eingesetzte Dienste und Cloud-Anbieter
 
-Zur Bereitstellung von Apex setzen wir die folgenden externen Dienste ein. Wir bemuehen uns um vollstaendige Transparenz; dies sind alle Dienste, an die im Rahmen der Nutzung Daten uebermittelt werden koennen:
+Zur Bereitstellung von Apex setzen wir die folgenden externen Dienste ein. Wir bemühen uns um vollständige Transparenz; dies sind alle Dienste, an die im Rahmen der Nutzung Daten übermittelt werden können:
 
 - **Microsoft Azure (Hosting)**: Microsoft Ireland Operations Limited / Microsoft Corporation. Betrieb der Server- und Anwendungsinfrastruktur (App Service). Verarbeitet technische Zugriffs- und Server-Logdaten. Es werden **keine** Portfolio- oder Zugangsdaten in einem Cloud-Speicher abgelegt.
 - **OpenAI (optionale KI-Funktionen)**: OpenAI, L.L.C., USA (bzw. OpenAI Ireland Ltd.). Verarbeitung Ihrer Eingaben **nur**, wenn Sie KI-Funktionen nutzen und einen OpenAI API-Key hinterlegen.
-- **Yahoo Finance / yfinance (Marktdaten)**: Yahoo. Abruf von Benchmark-, Kurs- und Vergleichsdaten. Dabei koennen technische Anfragen an diesen Anbieter entstehen.
-- **Google Fonts (Schriftarten)**: Google Ireland Limited. Zur einheitlichen Darstellung wird die Schriftart "Inter" von Google-Servern (fonts.googleapis.com, fonts.gstatic.com) geladen; dabei wird Ihre IP-Adresse an Google uebermittelt.
-- **Content-Delivery-Networks (z. B. jsDelivr)**: zum Ausliefern von Stylesheets, Icons und Skripten. Dabei kann Ihre IP-Adresse an den jeweiligen CDN-Anbieter uebermittelt werden.
-- **Trade Republic**: Trade Republic Bank GmbH. Datenabruf ausschliesslich auf Ihre Veranlassung (siehe unten). Apex ist kein Angebot von Trade Republic und steht nicht mit Trade Republic in Verbindung.
+- **Yahoo Finance / yfinance (Marktdaten)**: Yahoo. Abruf von Benchmark-, Kurs- und Vergleichsdaten. Dabei können technische Anfragen an diesen Anbieter entstehen.
+- **Google Fonts (Schriftarten)**: Google Ireland Limited. Zur einheitlichen Darstellung wird die Schriftart "Inter" von Google-Servern (fonts.googleapis.com, fonts.gstatic.com) geladen; dabei wird Ihre IP-Adresse an Google übermittelt.
+- **Content-Delivery-Networks (z. B. jsDelivr)**: zum Ausliefern von Stylesheets, Icons und Skripten. Dabei kann Ihre IP-Adresse an den jeweiligen CDN-Anbieter übermittelt werden.
+- **Trade Republic**: Trade Republic Bank GmbH. Datenabruf ausschließlich auf Ihre Veranlassung (siehe unten). Apex ist kein Angebot von Trade Republic und steht nicht mit Trade Republic in Verbindung.
 
 ## Hosting und Server-Logs
 
-Apex wird ueber Microsoft Azure bereitgestellt. Zur Bereitstellung der Website koennen technische Zugriffsdaten (z. B. IP-Adresse, Zeitpunkt, angefragte URL) in Server-Logs verarbeitet werden. Diese Verarbeitung dient dem sicheren und stabilen Betrieb (Art. 6 Abs. 1 lit. f DSGVO).
+Apex wird über Microsoft Azure bereitgestellt. Zur Bereitstellung der Website können technische Zugriffsdaten (z. B. IP-Adresse, Zeitpunkt, angefragte URL) in Server-Logs verarbeitet werden. Diese Verarbeitung dient dem sicheren und stabilen Betrieb (Art. 6 Abs. 1 lit. f DSGVO).
 
-## Besuchszaehlung
+## Besuchszählung
 
-Wir zaehlen, wie viele Personen Apex pro Tag nutzen, welche Seiten sie oeffnen und ob sie dort etwas bedienen. Dafuer setzen wir keine Cookies, speichern nichts in Ihrem Browser und geben keine Daten an Dritte weiter. Unser Server bildet aus Ihrer IP-Adresse, Ihrer Browserkennung und einem taeglich neuen Zufallswert eine Pruefsumme, damit Sie pro Tag nur einmal gezaehlt werden. Ihre IP-Adresse speichern wir dabei nicht. Nach Ablauf des Tages werden Pruefsummen und Zufallswert mit dem naechsten gezaehlten Besuch geloescht, und es bleiben nur Tagessummen ohne Personenbezug. Rechtsgrundlage ist unser berechtigtes Interesse an der Verbesserung von Apex (Art. 6 Abs. 1 lit. f DSGVO).
+Wir zählen, wie viele Personen Apex pro Tag nutzen, welche Seiten sie öffnen und ob sie dort etwas bedienen. Dafür setzen wir keine Cookies, speichern nichts in Ihrem Browser und geben keine Daten an Dritte weiter. Unser Server bildet aus Ihrer IP-Adresse, Ihrer Browserkennung und einem täglich neuen Zufallswert eine Prüfsumme, damit Sie pro Tag nur einmal gezählt werden. Ihre IP-Adresse speichern wir dabei nicht. Nach Ablauf des Tages werden Prüfsummen und Zufallswert mit dem nächsten gezählten Besuch gelöscht, und es bleiben nur Tagessummen ohne Personenbezug. Rechtsgrundlage ist unser berechtigtes Interesse an der Verbesserung von Apex (Art. 6 Abs. 1 lit. f DSGVO).
 
 ## Trade-Republic-Synchronisierung
 
-Wenn Sie die Trade-Republic-Synchronisierung aktivieren, verwendet Apex die von Ihnen eingegebenen Zugangsdaten bzw. eine bestehende Sitzung, um Portfolio-, Positions-, Cash-, Transaktions- und Preisdaten abzurufen und in Apex auszuwerten. Diese Synchronisierung erfolgt nur, wenn Sie sie ausloesen oder eine gespeicherte Sitzung zur erneuten Verbindung nutzen.
+Wenn Sie die Trade-Republic-Synchronisierung aktivieren, verwendet Apex die von Ihnen eingegebenen Zugangsdaten bzw. eine bestehende Sitzung, um Portfolio-, Positions-, Cash-, Transaktions- und Preisdaten abzurufen und in Apex auszuwerten. Diese Synchronisierung erfolgt nur, wenn Sie sie auslösen oder eine gespeicherte Sitzung zur erneuten Verbindung nutzen.
 
-Waehrend einer aktiven Synchronisierung verarbeitet unser Server voruebergehend die fuer die Verbindung erforderlichen Sitzungscookies und die abgerufenen Daten, um die Synchronisierung durchzufuehren. Diese serverseitige Verarbeitung ist technisch erforderlich und transient. Eine dauerhafte Speicherung Ihrer Portfolio- und Zugangsdaten erfolgt ausschliesslich lokal in Ihrem Browser; es findet keine Ablage in einem Cloud-Speicher statt.
+Während einer aktiven Synchronisierung verarbeitet unser Server vorübergehend die für die Verbindung erforderlichen Sitzungscookies und die abgerufenen Daten, um die Synchronisierung durchzuführen. Diese serverseitige Verarbeitung ist technisch erforderlich und transient. Eine dauerhafte Speicherung Ihrer Portfolio- und Zugangsdaten erfolgt ausschließlich lokal in Ihrem Browser; es findet keine Ablage in einem Cloud-Speicher statt.
 
 ## Externe Marktdaten
 
-Apex kann externe Marktdatenquellen wie Yahoo Finance bzw. yfinance nutzen, um Benchmarks, Kursdaten oder Vergleichsdaten abzurufen. Dabei koennen technische Anfragen an diese Anbieter entstehen.
+Apex kann externe Marktdatenquellen wie Yahoo Finance bzw. yfinance nutzen, um Benchmarks, Kursdaten oder Vergleichsdaten abzurufen. Dabei können technische Anfragen an diese Anbieter entstehen.
 
 ## Optionale KI-Funktionen
 
-Wenn Sie KI-Funktionen nutzen und einen OpenAI API-Key hinterlegen, koennen Ihre Eingaben zur Verarbeitung an OpenAI uebermittelt werden. Dies geschieht nur fuer die jeweils genutzte KI-Funktion und auf Grundlage Ihrer Einwilligung.
+Wenn Sie KI-Funktionen nutzen und einen OpenAI API-Key hinterlegen, können Ihre Eingaben zur Verarbeitung an OpenAI übermittelt werden. Dies geschieht nur für die jeweils genutzte KI-Funktion und auf Grundlage Ihrer Einwilligung.
 
 ## Cookies und lokale Speicherung
 
-Apex nutzt Browser-Speicher (localStorage/sessionStorage) und vergleichbare Technologien, soweit sie fuer Spracheinstellungen, Theme, Sitzungen und App-Funktionalitaet erforderlich sind. Der Browser-Speicher dient als alleiniger Speicherort fuer Ihre synchronisierten Portfolio- und Zugangsdaten.
+Apex nutzt Browser-Speicher (localStorage/sessionStorage) und vergleichbare Technologien, soweit sie für Spracheinstellungen, Theme, Sitzungen und App-Funktionalität erforderlich sind. Der Browser-Speicher dient als alleiniger Speicherort für Ihre synchronisierten Portfolio- und Zugangsdaten.
 
-## Datenuebermittlung in Drittlaender
+## Datenübermittlung in Drittländer
 
-Einige der eingesetzten Dienste (insbesondere OpenAI sowie ggf. Google) koennen Daten in den USA verarbeiten. Soweit ein Transfer in ein Drittland erfolgt, stuetzen wir diesen auf geeignete Garantien, insbesondere das EU-US Data Privacy Framework und/oder die Standardvertragsklauseln der EU-Kommission gemaess Art. 46 DSGVO.
+Einige der eingesetzten Dienste (insbesondere OpenAI sowie ggf. Google) können Daten in den USA verarbeiten. Soweit ein Transfer in ein Drittland erfolgt, stützen wir diesen auf geeignete Garantien, insbesondere das EU-US Data Privacy Framework und/oder die Standardvertragsklauseln der EU-Kommission gemäß Art. 46 DSGVO.
 
 ## Speicherdauer
 
-Wir speichern personenbezogene Daten nur so lange, wie dies fuer die jeweiligen Zwecke erforderlich ist oder gesetzliche Aufbewahrungspflichten bestehen. Lokal in Ihrem Browser gespeicherte Portfolio- und Zugangsdaten koennen Sie jederzeit selbst loeschen, indem Sie den Browser-Speicher leeren.
+Wir speichern personenbezogene Daten nur so lange, wie dies für die jeweiligen Zwecke erforderlich ist oder gesetzliche Aufbewahrungspflichten bestehen. Lokal in Ihrem Browser gespeicherte Portfolio- und Zugangsdaten können Sie jederzeit selbst löschen, indem Sie den Browser-Speicher leeren.
 
 ## Ihre Rechte
 
-Sie haben nach der DSGVO insbesondere das Recht auf Auskunft, Berichtigung, Loeschung, Einschraenkung der Verarbeitung, Datenuebertragbarkeit sowie Widerspruch gegen bestimmte Verarbeitungen. Soweit eine Verarbeitung auf Einwilligung beruht, koennen Sie diese jederzeit mit Wirkung fuer die Zukunft widerrufen.
+Sie haben nach der DSGVO insbesondere das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit sowie Widerspruch gegen bestimmte Verarbeitungen. Soweit eine Verarbeitung auf Einwilligung beruht, können Sie diese jederzeit mit Wirkung für die Zukunft widerrufen.
 
-Sie haben zudem das Recht, sich bei einer Datenschutzaufsichtsbehoerde zu beschweren.
+Sie haben zudem das Recht, sich bei einer Datenschutzaufsichtsbehörde zu beschweren.
 
 ## Kontakt
 
@@ -301,10 +301,10 @@ For privacy questions, contact us at: info@fundation.one
 
 def layout(kind: str, lang: str = "en"):
     is_privacy = kind == "privacy"
-    title = ("Datenschutzerklaerung" if lang == "de" else "Privacy Policy") if is_privacy else ("Impressum" if lang == "de" else "Legal Notice")
+    title = ("Datenschutzerklärung" if lang == "de" else "Privacy Policy") if is_privacy else ("Impressum" if lang == "de" else "Legal Notice")
     text = (PRIVACY_DE if lang == "de" else PRIVACY_EN) if is_privacy else (IMPRESSUM_DE if lang == "de" else IMPRESSUM_EN)
     return html.Div([
-        dcc.Link("Back to Apex" if lang == "en" else "Zurueck zu Apex", href="/", className="legal-back-link"),
+        dcc.Link("Back to Apex" if lang == "en" else "Zurück zu Apex", href="/", className="legal-back-link"),
         html.H1(title, className="legal-title"),
         dcc.Markdown(text, className="legal-text"),
     ], className="legal-page")

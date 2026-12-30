@@ -4,6 +4,7 @@ Uses pytr library for actual TR API communication
 """
 
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 import os
 import json
@@ -536,7 +537,10 @@ def friendly_tr_error(exc: Exception, waf_method: Optional[str] = None) -> str:
             "Please wait a few minutes and try again."
         )
     if (
-        "bad_subscription_type" in low
+        "missing_required_header" in low
+        or "client_version_outdated" in low
+        or status == 426
+        or "bad_subscription_type" in low
         or ("unknown topic type" in low and "compactportfolio" in low)
     ):
         return (
@@ -585,14 +589,73 @@ def friendly_tr_error(exc: Exception, waf_method: Optional[str] = None) -> str:
         )
     if "401" in low or "unauthorized" in low or "pin" in low:
         return "Login was rejected. Please double-check your phone number and PIN."
-    if "client_version_outdated" in low or status == 426:
-        return (
-            "Trade Republic rejected the client version. Install pytr 0.4.9 or newer "
-            "and restart the app."
-        )
     if "verification code" in low and ("invalid" in low or "expired" in low):
         return "The verification code was invalid or has expired. Please request a new code."
     return msg or "Connection to Trade Republic failed. Please try again."
+
+
+# What app.traderepublic.com sends as its build and platform on the login calls.
+# Trade Republic answers 426 CLIENT_VERSION_OUTDATED once the build is too old;
+# the current value is on any /auth/web/login request of the web app.
+TR_WEB_APP_VERSION = "2.2631.13"
+TR_WEB_PLATFORM = "web-pro"
+
+
+def _login_headers(user_id: str, user_agent: str = "") -> Dict[str, str]:
+    """The headers Trade Republic requires on every web login call.
+
+    Without them the login start answers 400 MISSING_REQUIRED_HEADER. pytr sends
+    them itself only in versions after 0.4.10 (pytr pull request 414).
+
+    The device id is derived from the user id, so it is the same at the login
+    start, at the code check and after a restart, and differs between users.
+    """
+    chrome = re.search(r"Chrome/([\d.]+)", user_agent)
+    seed = f"apex-device|{ENCRYPTION_KEY}|{user_id}"
+    device = {
+        "stableDeviceId": hashlib.sha512(seed.encode()).hexdigest(),
+        "browser": "Chrome",
+        "browserVersion": chrome.group(1) if chrome else "",
+        "os": "Linux",
+        "osVersion": "",
+        "timezone": "Etc/UTC",
+        "timezoneOffset": 0,
+        "screen": "1920x1080x24",
+        "preferredLanguages": ["de"],
+        "numberOfCores": os.cpu_count() or 1,
+    }
+    return {
+        "X-TR-Device-Info": base64.b64encode(json.dumps(device).encode()).decode(),
+        "X-TR-App-Version": TR_WEB_APP_VERSION,
+        "X-Tr-Platform": TR_WEB_PLATFORM,
+        "Accept-Language": "de",
+    }
+
+
+class _WebLoginApi(TradeRepublicApi):
+    """pytr's client, with the required headers on the web login calls."""
+
+    apex_user_id = "_default"
+
+    @contextmanager
+    def _with_login_headers(self):
+        # A new dict: pytr shares one headers dict between all its clients.
+        plain = self._websession.headers
+        self._websession.headers = {
+            **plain, **_login_headers(self.apex_user_id, plain.get("User-Agent", ""))
+        }
+        try:
+            yield
+        finally:
+            self._websession.headers = plain
+
+    def initiate_weblogin(self):
+        with self._with_login_headers():
+            return super().initiate_weblogin()
+
+    def complete_weblogin(self, verify_code):
+        with self._with_login_headers():
+            return super().complete_weblogin(verify_code)
 
 
 def _modern_web_login_supported() -> bool:
@@ -939,13 +1002,20 @@ class TRConnection:
     def _new_api(self, waf_token: Optional[str] = None) -> TradeRepublicApi:
         if not _modern_web_login_supported():
             raise RuntimeError("The installed pytr package is too old. Install pytr 0.4.9 or newer.")
-        return TradeRepublicApi(
+        # Only the login start sends the PIN, and it is dropped right after the
+        # login. pytr refuses to build a client without one, though, so every
+        # reconnect failed here and asked for a new code. Resuming a session
+        # gets a placeholder; a login start without a PIN still fails.
+        pin = self.pin or (None if waf_token else "not-kept")
+        api = _WebLoginApi(
             phone_no=self.phone_no,
-            pin=self.pin,
+            pin=pin,
             save_cookies=True,
             cookies_file=str(self._cookies_path),
             waf_token=waf_token or TR_WAF_TOKEN_METHOD,
         )
+        api.apex_user_id = self.user_id
+        return api
 
     def _login_waf_methods(self) -> List[str]:
         """Return WAF strategies in the order we should attempt them."""
@@ -1391,6 +1461,7 @@ class TRConnection:
         page = 0
         max_pages = 100  # Safety limit
         found_cached = False
+        interrupted = False
         
         log.info("Fetching timeline transactions...")
         
@@ -1407,9 +1478,11 @@ class TRConnection:
                 # Handle unexpected response types
                 if isinstance(response, list):
                     log.warning(f"Timeline page {page}: got list instead of dict, skipping")
+                    interrupted = True
                     break
                 if not isinstance(response, dict):
                     log.warning(f"Timeline page {page}: unexpected response type {type(response)}")
+                    interrupted = True
                     break
                 
                 items = response.get('items', [])
@@ -1464,12 +1537,22 @@ class TRConnection:
                     break
                 if send_dead:
                     log.warning("Working with the %s timeline pages already fetched", page)
+                    interrupted = True
                     break
                     
             except Exception as e:
                 log.error(f"Error fetching timeline page {page}: {e}")
+                interrupted = True
                 break
         
+        # A connection that broke before the known transactions were reached
+        # leaves a gap between the two parts. The next sync stops at the first
+        # id it knows, so that gap would stay for good. Leave the new pages out
+        # and let the next sync fetch them again.
+        if interrupted and cached_txns and not found_cached:
+            log.warning("Timeline load stopped early; keeping the known transactions")
+            new_transactions = []
+
         # Merge new transactions with cached ones
         if delta_load and cached_txns and new_transactions:
             # New transactions are newer, so prepend them
@@ -1936,10 +2019,7 @@ class TRConnection:
         German format examples:
         - "1.234,56" = 1234.56 (dot=thousands, comma=decimal)
         - "7,470352" = 7.470352 (comma=decimal, for fractional shares)
-        - "1.234" could be 1234 (thousands) or 1.234 (decimal)
-        
-        For share quantities, we expect high precision (many decimal places),
-        so 6+ digits after separator likely means decimal, not thousands.
+        - "12.5" = 12.5 and "1.234" = 1.234 (a single dot is a decimal point)
         """
         try:
             # Remove any currency symbols and whitespace
@@ -1954,21 +2034,10 @@ class TRConnection:
                 # 7,470352 -> 7.470352
                 text = text.replace(',', '.')
             elif '.' in text:
-                # Dot only: check if it looks like thousands or decimal
-                parts = text.split('.')
-                if len(parts) == 2:
-                    # If many digits after dot (>3), it's decimal, not thousands
-                    # e.g., "7.470352" is 7.470352, not 7,470,352
-                    if len(parts[1]) > 3:
-                        # Already in correct format
-                        pass
-                    elif len(parts[1]) == 3 and len(parts[0]) <= 3:
-                        # Ambiguous: "1.234" could be 1234 or 1.234
-                        # For shares, assume decimal (more common for small quantities)
-                        pass
-                    else:
-                        # Likely thousands separator: "1.234" = 1234
-                        text = text.replace('.', '')
+                # One dot is the decimal point: share counts are small and
+                # precise. Several dots can only separate thousands.
+                if text.count('.') > 1:
+                    text = text.replace('.', '')
             
             return float(text)
         except (ValueError, AttributeError):
@@ -2030,7 +2099,7 @@ class TRConnection:
             if not timestamp:
                 continue
             
-            isin = extract_isin_from_icon(icon)
+            isin = extract_isin_from_icon(icon, txn.get("title"))
             if not isin:
                 continue
             
@@ -2437,7 +2506,7 @@ class TRConnection:
         for txn in transactions:
             subtitle = txn.get('subtitle', '')
             shares = txn.get('shares', 0) or 0
-            isin = extract_isin_from_icon(txn.get('icon', ''))
+            isin = extract_isin_from_icon(txn.get('icon', ''), txn.get('title'))
             if not isin or not shares:
                 continue
             
@@ -2744,14 +2813,18 @@ class TRConnection:
                 })
         
         # STEP 5: Ensure today has the accurate live value from TR
+        # The live figure covers the securities only. Every earlier day counts
+        # cash as well, so today does too, taken from the same timeline.
+        # Without it the chart fell by the whole cash balance on the last day.
         if history:
+            live_value = round(current_total + max(0, cash_at(today) or 0.0), 2)
             if history[-1]['date'] == today:
-                history[-1]['value'] = round(current_total, 2)
+                history[-1]['value'] = live_value
             else:
                 history.append({
                     'date': today,
                     'invested': history[-1]['invested'] if history else 0,
-                    'value': round(current_total, 2),
+                    'value': live_value,
                 })
         
         log.info(f"Built history with market values: {len(history)} data points")
