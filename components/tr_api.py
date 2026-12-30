@@ -4,6 +4,7 @@ Uses pytr library for actual TR API communication
 """
 
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 import os
 import json
@@ -536,7 +537,10 @@ def friendly_tr_error(exc: Exception, waf_method: Optional[str] = None) -> str:
             "Please wait a few minutes and try again."
         )
     if (
-        "bad_subscription_type" in low
+        "missing_required_header" in low
+        or "client_version_outdated" in low
+        or status == 426
+        or "bad_subscription_type" in low
         or ("unknown topic type" in low and "compactportfolio" in low)
     ):
         return (
@@ -585,14 +589,73 @@ def friendly_tr_error(exc: Exception, waf_method: Optional[str] = None) -> str:
         )
     if "401" in low or "unauthorized" in low or "pin" in low:
         return "Login was rejected. Please double-check your phone number and PIN."
-    if "client_version_outdated" in low or status == 426:
-        return (
-            "Trade Republic rejected the client version. Install pytr 0.4.9 or newer "
-            "and restart the app."
-        )
     if "verification code" in low and ("invalid" in low or "expired" in low):
         return "The verification code was invalid or has expired. Please request a new code."
     return msg or "Connection to Trade Republic failed. Please try again."
+
+
+# What app.traderepublic.com sends as its build and platform on the login calls.
+# Trade Republic answers 426 CLIENT_VERSION_OUTDATED once the build is too old;
+# the current value is on any /auth/web/login request of the web app.
+TR_WEB_APP_VERSION = "2.2631.13"
+TR_WEB_PLATFORM = "web-pro"
+
+
+def _login_headers(user_id: str, user_agent: str = "") -> Dict[str, str]:
+    """The headers Trade Republic requires on every web login call.
+
+    Without them the login start answers 400 MISSING_REQUIRED_HEADER. pytr sends
+    them itself only in versions after 0.4.10 (pytr pull request 414).
+
+    The device id is derived from the user id, so it is the same at the login
+    start, at the code check and after a restart, and differs between users.
+    """
+    chrome = re.search(r"Chrome/([\d.]+)", user_agent)
+    seed = f"apex-device|{ENCRYPTION_KEY}|{user_id}"
+    device = {
+        "stableDeviceId": hashlib.sha512(seed.encode()).hexdigest(),
+        "browser": "Chrome",
+        "browserVersion": chrome.group(1) if chrome else "",
+        "os": "Linux",
+        "osVersion": "",
+        "timezone": "Etc/UTC",
+        "timezoneOffset": 0,
+        "screen": "1920x1080x24",
+        "preferredLanguages": ["de"],
+        "numberOfCores": os.cpu_count() or 1,
+    }
+    return {
+        "X-TR-Device-Info": base64.b64encode(json.dumps(device).encode()).decode(),
+        "X-TR-App-Version": TR_WEB_APP_VERSION,
+        "X-Tr-Platform": TR_WEB_PLATFORM,
+        "Accept-Language": "de",
+    }
+
+
+class _WebLoginApi(TradeRepublicApi):
+    """pytr's client, with the required headers on the web login calls."""
+
+    apex_user_id = "_default"
+
+    @contextmanager
+    def _with_login_headers(self):
+        # A new dict: pytr shares one headers dict between all its clients.
+        plain = self._websession.headers
+        self._websession.headers = {
+            **plain, **_login_headers(self.apex_user_id, plain.get("User-Agent", ""))
+        }
+        try:
+            yield
+        finally:
+            self._websession.headers = plain
+
+    def initiate_weblogin(self):
+        with self._with_login_headers():
+            return super().initiate_weblogin()
+
+    def complete_weblogin(self, verify_code):
+        with self._with_login_headers():
+            return super().complete_weblogin(verify_code)
 
 
 def _modern_web_login_supported() -> bool:
@@ -939,13 +1002,20 @@ class TRConnection:
     def _new_api(self, waf_token: Optional[str] = None) -> TradeRepublicApi:
         if not _modern_web_login_supported():
             raise RuntimeError("The installed pytr package is too old. Install pytr 0.4.9 or newer.")
-        return TradeRepublicApi(
+        # Only the login start sends the PIN, and it is dropped right after the
+        # login. pytr refuses to build a client without one, though, so every
+        # reconnect failed here and asked for a new code. Resuming a session
+        # gets a placeholder; a login start without a PIN still fails.
+        pin = self.pin or (None if waf_token else "not-kept")
+        api = _WebLoginApi(
             phone_no=self.phone_no,
-            pin=self.pin,
+            pin=pin,
             save_cookies=True,
             cookies_file=str(self._cookies_path),
             waf_token=waf_token or TR_WAF_TOKEN_METHOD,
         )
+        api.apex_user_id = self.user_id
+        return api
 
     def _login_waf_methods(self) -> List[str]:
         """Return WAF strategies in the order we should attempt them."""

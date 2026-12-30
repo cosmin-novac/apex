@@ -50,7 +50,13 @@ The `pytr` library (`from pytr.api import TradeRepublicApi`) provides these meth
 > `/api/v2/auth/account`, then subscribes to `compactPortfolioByType` with
 > `secAccNo`. The response is normalized from `categories[].positions` into the
 > internal flat `positions` list. Keep this compatibility layer while PyPI is
-> pinned to `pytr==0.4.9`; the matching upstream pytr change is not yet released.
+> pinned to `pytr==0.4.9`.
+>
+> **Login headers (November 2026):** the web login calls need `X-TR-Device-Info`,
+> `X-TR-App-Version` and `X-Tr-Platform`, otherwise Trade Republic answers 400
+> `MISSING_REQUIRED_HEADER`. pytr up to 0.4.10 does not send them on this login, so
+> `_WebLoginApi` in `components/tr_api.py` adds them. On 426 `CLIENT_VERSION_OUTDATED`,
+> raise `TR_WEB_APP_VERSION`.
 
 | Method | Purpose | Returns | Status |
 |--------|---------|---------|--------|
