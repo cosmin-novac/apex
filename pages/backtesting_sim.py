@@ -9,6 +9,7 @@ import logging
 import ta
 import os
 import tempfile
+import time
 from core.utils import *
 import yfinance as yf
 
@@ -305,40 +306,54 @@ def lump_sum_and_hold_strategy(btc_data, starting_investment):
     return portfolio_value
 
 def monthly_dca_strategy(btc_data, starting_investment):
-    # Calculate the total number of months
-    total_months = ((btc_data.index[-1] - btc_data.index[0]).days) // 30  # Approximate month count
-    
-    # Calculate monthly investment
-    monthly_investment = starting_investment / total_months if total_months else starting_investment
-    
-    # Initial setup
-    btc_owned = 0
-    portfolio_value = pd.Series(index=btc_data.index, dtype=float)
-    
-    for i in range(1, len(btc_data)):
-        # Assume monthly investments happen at the start of each month
-        current_date = btc_data.index[i]
-        previous_date = btc_data.index[i-1]
-        
-        # Check if a new month has started
-        if current_date.month != previous_date.month:
-            btc_owned += monthly_investment / btc_data['price'].iloc[i]
-        
-        # Update portfolio value for the current day
-        portfolio_value.iloc[i] = btc_owned * btc_data['price'].iloc[i]
-    
-    portfolio_value.iloc[0] = 0  # Start with a 0 investment
-    portfolio_value.ffill(inplace=True)  # Forward fill the portfolio value for days without transactions
+    """Invest the same amount on the first trading day of every month.
 
-    return portfolio_value
+    The first purchase is on the first day of the data. The number of
+    purchases is counted first, so exactly ``starting_investment`` is spent
+    by the end.
+    """
+    months = pd.Series(btc_data.index.year * 12 + btc_data.index.month,
+                       index=btc_data.index)
+    buy_days = months.ne(months.shift())
+    amount = starting_investment / buy_days.sum()
+    units = (amount / btc_data['price']).where(buy_days, 0.0).cumsum()
+    return units * btc_data['price']
+
+
+class InvalidRule(Exception):
+    """A buy or sell rule compares values that cannot be compared."""
+
+
+def data_from(data, start_date):
+    """The rows from the first trading day on or after ``start_date``."""
+    return data[data.index >= pd.to_datetime(start_date)]
+
+
+def _fifo_tax(lots, units, price, date, holding_period, tax_percent):
+    """Remove ``units`` from the oldest ``lots`` and return the tax due.
+
+    Only units held for ``holding_period`` days or less are taxed. Losses on
+    them offset gains within the same sale, and the tax is never negative.
+    """
+    gain = 0.0
+    remaining = units
+    while lots and remaining > 1e-12:
+        lot = lots[0]
+        sold = min(lot["amount"], remaining)
+        if (date - lot["date"]).days <= holding_period:
+            gain += (price - lot["price"]) * sold
+        lot["amount"] -= sold
+        remaining -= sold
+        if lot["amount"] <= 1e-12:
+            lots.pop(0)
+    return max(0.0, gain) * tax_percent / 100
+
+
 # Function to execute trading strategy
 def execute_strategy(btc_data, starting_investment, start_invested, start_date, buying_rule, selling_rule, trade_amount, transaction_fee, taxation_method, tax_amount, holding_period):
-    if pd.to_datetime(start_date) not in btc_data.index:
-        start_date = btc_data.index[0].strftime('%Y-%m-%d')
-        _log.warning("Start date is out of the dataset's date range.")
-
-    # Filter the data to start from the given start date
-    btc_data = btc_data[start_date:]
+    btc_data = data_from(btc_data, start_date)
+    if btc_data.empty:
+        return pd.DataFrame(), pd.Series(dtype=float)
 
     _log.info("%s invested at %s", start_invested, start_date)
     if start_invested:
@@ -350,11 +365,11 @@ def execute_strategy(btc_data, starting_investment, start_invested, start_date, 
         btc_owned = 0
 
     transactions = []
-    btc_purchases = []  # Keep track of BTC purchases for FIFO taxation
+    lots = []  # Units still held, oldest first, for the FIFO tax
+    if start_invested:
+        lots.append({"date": btc_data.index[0], "amount": btc_owned,
+                     "price": btc_data.iloc[0]['price']})
     portfolio_value_over_time = pd.Series(index=btc_data.index, dtype=float)
-    
-    if not buying_rule and not selling_rule:
-        return pd.DataFrame(transactions), portfolio_value_over_time
     
     for i in range(len(btc_data)):
         current_data = btc_data.iloc[:i+1]
@@ -394,7 +409,7 @@ def execute_strategy(btc_data, starting_investment, start_invested, start_date, 
                 _log.warning("Rule invalid. TypeError evaluating sell rule: %s >>> %s", te, selling_rule)
             if not buy_eval:
                 _log.warning("Rule invalid. TypeError evaluating buy rule: %s >>> %s", te, buying_rule)
-            return
+            raise InvalidRule(str(te)) from te
         except Exception as e:
             _log.warning("Error on date %s:", date.strftime('%Y-%m-%d'))
             _log.warning("Current price: %s", context['current']('price'))
@@ -416,25 +431,15 @@ def execute_strategy(btc_data, starting_investment, start_invested, start_date, 
                 available_cash -= (btc_to_buy * current_price + transaction_fee)
                 btc_owned += btc_to_buy
                 transactions.append({'Date': date.strftime('%Y-%m-%d'), 'Action': 'BUY', 'BTC': round(btc_to_buy,12), 'price': current_price, 'Owned Cash': round(available_cash, 2), 'Owned BTC': round(btc_owned,12), 'Taxable Amount': ''})
-                btc_purchases.append({"date": date.strftime('%Y-%m-%d'), "amount": btc_to_buy, "price": current_price})
+                lots.append({"date": date, "amount": btc_to_buy, "price": current_price})
 
         elif sell_eval and btc_owned > 0:
             btc_to_sell = min(trade_amount / current_price, btc_owned)
             sale_proceeds = btc_to_sell * current_price
 
-            if taxation_method == "FIFO":
-                taxable_amount = 0
-                total_gain = 0
-                for i in range(int(btc_to_sell)):
-                    if btc_purchases:
-                        purchase = btc_purchases.pop(0)
-                        gain = (current_price - purchase["price"]) * (1 / btc_to_sell)  # Calculate gain proportionally
-                        purchase_date = pd.to_datetime(purchase["date"])  # Convert string to Timestamp
-                        current_holding_period = (date - purchase_date).days
-                        if current_holding_period <= holding_period:
-                            total_gain += gain  # Accumulate the gains portion for taxable calculation
-                
-                taxable_amount = total_gain * (tax_amount / 100)  # Tax on only the gain portion
+            # FIFO is the only method on offer.
+            taxable_amount = _fifo_tax(lots, btc_to_sell, current_price, date,
+                                       holding_period, tax_amount)
 
             available_cash += sale_proceeds - taxable_amount - transaction_fee
             btc_owned -= btc_to_sell
@@ -665,7 +670,10 @@ def layout(lang="en"):
 
 # ── Shared helpers ──────────────────────────────────────────────────────────
 
-_asset_cache: dict = {}                    # {ticker: DataFrame}
+_asset_cache: dict = {}                    # {ticker: (loaded_at, DataFrame)}
+# The server runs for weeks, so prices held in memory are looked up again
+# after this many seconds.
+_ASSET_CACHE_SECONDS = 6 * 3600
 
 
 def _asset_cache_dir() -> Path:
@@ -685,6 +693,19 @@ def _asset_cache_dir() -> Path:
         _log.warning("Asset cache dir %s unavailable (%s); using %s", primary, e, fallback)
         return fallback
 
+def _history_was_adjusted(old, new):
+    """True if the days both frames share have different closing prices.
+
+    The last stored day is left out, because it may have been saved while the
+    market was still open.
+    """
+    shared = old.index[:-1].intersection(new.index)
+    if not len(shared) or 'close' not in old.columns or 'close' not in new.columns:
+        return False
+    ratio = new.loc[shared, 'close'] / old.loc[shared, 'close']
+    return bool((ratio - 1).abs().max() > 0.001)
+
+
 def _download_asset(asset_ticker):
     """Download price data for *any* ticker via yfinance.
     Returns a DataFrame with lowercase columns and a 'price' column,
@@ -697,8 +718,9 @@ def _download_asset(asset_ticker):
          is fetched from Yahoo Finance and appended to the local file.
     """
 
-    if asset_ticker in _asset_cache:
-        return _asset_cache[asset_ticker].copy()
+    cached = _asset_cache.get(asset_ticker)
+    if cached and time.time() - cached[0] < _ASSET_CACHE_SECONDS:
+        return cached[1].copy()
 
     # --- Try loading from local runtime CSV first ---
     safe_name = asset_ticker.replace("^", "_").replace("/", "_")
@@ -709,9 +731,12 @@ def _download_asset(asset_ticker):
         try:
             local_df = pd.read_csv(csv_path, parse_dates=["Date"], index_col="Date")
             local_df.sort_index(inplace=True)
-            # Fetch only the delta, rows after the last date we already have
+            # Fetch the new rows plus the last ten days we already have. Those
+            # days show whether Yahoo has adjusted its history since, for a
+            # split or a dividend; joining old and new prices would then draw
+            # a jump that never happened.
             last_date = local_df.index[-1]
-            delta_start = (last_date + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+            delta_start = (last_date - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
             try:
                 delta = yf.download(asset_ticker, start=delta_start, progress=False)
             except Exception:
@@ -727,7 +752,10 @@ def _download_asset(asset_ticker):
                 if hasattr(delta.index, 'tz') and delta.index.tz is not None:
                     delta.index = delta.index.tz_localize(None)
                 delta.columns = delta.columns.str.lower()
-                if not delta.empty:
+                if _history_was_adjusted(local_df, delta):
+                    _log.info("[%s] prices were adjusted, downloading all of them again", asset_ticker)
+                    local_df = None
+                else:
                     local_df = pd.concat([local_df, delta])
                     local_df = local_df[~local_df.index.duplicated(keep='last')]
                     local_df.sort_index(inplace=True)
@@ -805,7 +833,7 @@ def _download_asset(asset_ticker):
               yf_data.index[0].date(), yf_data.index[-1].date(),
               yf_data['price'].iloc[0], yf_data['price'].iloc[-1])
 
-    _asset_cache[asset_ticker] = yf_data.copy()
+    _asset_cache[asset_ticker] = (time.time(), yf_data.copy())
     return yf_data
 
 
@@ -876,7 +904,9 @@ def _error_fig(msg):
     fig = go.Figure()
     fig.add_annotation(text=msg, xref="paper", yref="paper", x=0.5, y=0.5,
                        showarrow=False, font=dict(size=15, color="#ef4444"))
-    fig.update_layout(xaxis=dict(visible=False), yaxis=dict(visible=False), **_CHART_LAYOUT)
+    fig.update_layout(**_CHART_LAYOUT)
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
     return fig
 
 
@@ -970,6 +1000,15 @@ def register_callbacks(app):
         if not n_clicks:
             raise PreventUpdate
 
+        # An empty fee or tax field means none. The other three have no
+        # sensible stand-in, so ask for them.
+        transaction_fee = transaction_fee or 0
+        tax_amount = tax_amount or 0
+        if (not start_date or holding_period is None
+                or not starting_investment or starting_investment <= 0
+                or not trade_amount or trade_amount <= 0):
+            return [], [], _error_fig(t("bt.err_inputs", lang))
+
         # The join between conditions ("any" or "all") is part of the strategy
         # now, so the card decides how they combine rather than the engine.
         buying_rule, selling_rule = rules_for_engine(strategy)
@@ -987,14 +1026,23 @@ def register_callbacks(app):
         if data is None:
             return [], [], _error_fig(t("bt.no_data_error", lang).format(ticker=asset_ticker))
 
-        # Run strategy
-        transactions_df, portfolio_value = execute_strategy(
-            data, starting_investment, start_invested, start_date,
-            buying_rule, selling_rule, trade_amount, transaction_fee,
-            taxation_method, tax_amount, holding_period)
+        # All three lines start on the same trading day.
+        period = data_from(data, start_date)
+        if period.empty:
+            last_day = data.index[-1].strftime("%d.%m.%Y" if lang == "de" else "%Y-%m-%d")
+            return [], [], _error_fig(t("bt.err_start_date", lang).format(date=last_day))
 
-        lump_sum = lump_sum_and_hold_strategy(data[start_date:], starting_investment)
-        dca = monthly_dca_strategy(data[start_date:], starting_investment)
+        # Run strategy
+        try:
+            transactions_df, portfolio_value = execute_strategy(
+                data, starting_investment, start_invested, start_date,
+                buying_rule, selling_rule, trade_amount, transaction_fee,
+                taxation_method, tax_amount, holding_period)
+        except InvalidRule:
+            return [], [], _error_fig(t("bt.err_rule", lang))
+
+        lump_sum = lump_sum_and_hold_strategy(period, starting_investment)
+        dca = monthly_dca_strategy(period, starting_investment)
 
         # Build figure, price trace on left Y-axis (y1)
         fig = _price_fig(display_name, data, scale or "linear")

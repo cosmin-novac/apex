@@ -1391,6 +1391,7 @@ class TRConnection:
         page = 0
         max_pages = 100  # Safety limit
         found_cached = False
+        interrupted = False
         
         log.info("Fetching timeline transactions...")
         
@@ -1407,9 +1408,11 @@ class TRConnection:
                 # Handle unexpected response types
                 if isinstance(response, list):
                     log.warning(f"Timeline page {page}: got list instead of dict, skipping")
+                    interrupted = True
                     break
                 if not isinstance(response, dict):
                     log.warning(f"Timeline page {page}: unexpected response type {type(response)}")
+                    interrupted = True
                     break
                 
                 items = response.get('items', [])
@@ -1464,12 +1467,22 @@ class TRConnection:
                     break
                 if send_dead:
                     log.warning("Working with the %s timeline pages already fetched", page)
+                    interrupted = True
                     break
                     
             except Exception as e:
                 log.error(f"Error fetching timeline page {page}: {e}")
+                interrupted = True
                 break
         
+        # A connection that broke before the known transactions were reached
+        # leaves a gap between the two parts. The next sync stops at the first
+        # id it knows, so that gap would stay for good. Leave the new pages out
+        # and let the next sync fetch them again.
+        if interrupted and cached_txns and not found_cached:
+            log.warning("Timeline load stopped early; keeping the known transactions")
+            new_transactions = []
+
         # Merge new transactions with cached ones
         if delta_load and cached_txns and new_transactions:
             # New transactions are newer, so prepend them
@@ -1936,10 +1949,7 @@ class TRConnection:
         German format examples:
         - "1.234,56" = 1234.56 (dot=thousands, comma=decimal)
         - "7,470352" = 7.470352 (comma=decimal, for fractional shares)
-        - "1.234" could be 1234 (thousands) or 1.234 (decimal)
-        
-        For share quantities, we expect high precision (many decimal places),
-        so 6+ digits after separator likely means decimal, not thousands.
+        - "12.5" = 12.5 and "1.234" = 1.234 (a single dot is a decimal point)
         """
         try:
             # Remove any currency symbols and whitespace
@@ -1954,21 +1964,10 @@ class TRConnection:
                 # 7,470352 -> 7.470352
                 text = text.replace(',', '.')
             elif '.' in text:
-                # Dot only: check if it looks like thousands or decimal
-                parts = text.split('.')
-                if len(parts) == 2:
-                    # If many digits after dot (>3), it's decimal, not thousands
-                    # e.g., "7.470352" is 7.470352, not 7,470,352
-                    if len(parts[1]) > 3:
-                        # Already in correct format
-                        pass
-                    elif len(parts[1]) == 3 and len(parts[0]) <= 3:
-                        # Ambiguous: "1.234" could be 1234 or 1.234
-                        # For shares, assume decimal (more common for small quantities)
-                        pass
-                    else:
-                        # Likely thousands separator: "1.234" = 1234
-                        text = text.replace('.', '')
+                # One dot is the decimal point: share counts are small and
+                # precise. Several dots can only separate thousands.
+                if text.count('.') > 1:
+                    text = text.replace('.', '')
             
             return float(text)
         except (ValueError, AttributeError):
@@ -2030,7 +2029,7 @@ class TRConnection:
             if not timestamp:
                 continue
             
-            isin = extract_isin_from_icon(icon)
+            isin = extract_isin_from_icon(icon, txn.get("title"))
             if not isin:
                 continue
             
@@ -2437,7 +2436,7 @@ class TRConnection:
         for txn in transactions:
             subtitle = txn.get('subtitle', '')
             shares = txn.get('shares', 0) or 0
-            isin = extract_isin_from_icon(txn.get('icon', ''))
+            isin = extract_isin_from_icon(txn.get('icon', ''), txn.get('title'))
             if not isin or not shares:
                 continue
             
@@ -2744,14 +2743,18 @@ class TRConnection:
                 })
         
         # STEP 5: Ensure today has the accurate live value from TR
+        # The live figure covers the securities only. Every earlier day counts
+        # cash as well, so today does too, taken from the same timeline.
+        # Without it the chart fell by the whole cash balance on the last day.
         if history:
+            live_value = round(current_total + max(0, cash_at(today) or 0.0), 2)
             if history[-1]['date'] == today:
-                history[-1]['value'] = round(current_total, 2)
+                history[-1]['value'] = live_value
             else:
                 history.append({
                     'date': today,
                     'invested': history[-1]['invested'] if history else 0,
-                    'value': round(current_total, 2),
+                    'value': live_value,
                 })
         
         log.info(f"Built history with market values: {len(history)} data points")

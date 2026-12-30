@@ -189,8 +189,9 @@ def test_replayed_sp500_growth_still_works(monkeypatch):
     monkeypatch.setattr(portfolio_sim, "yf", types.SimpleNamespace(Ticker=FakeTicker))
     df = simulate_portfolio(100_000, None, 'fixed', 5_000, None, 0.25, 'FIFO',
                             sp500_start_year=2019, monthly_deposit=250)
-    # Years come from the replayed history, not from a years argument.
-    assert len(df) == 5
+    # Years come from the replayed history, not from a years argument: 2019
+    # to 2024, with the start year included.
+    assert len(df) == 6
     assert df['Portfolio Value'].notna().all()
     assert (df['Deposits'] == 3000).all()
     assert (df['Growth'] > 0).all(), "a rising series must produce growth"

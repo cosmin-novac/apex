@@ -264,7 +264,7 @@ def find_inverse_head_and_shoulders(data, window=20):
     :param window: Lookback period for finding troughs.
     :return: Indices where an Inverse Head and Shoulders pattern might be forming.
     """
-    troughs_indices = find_peaks(-data, distance=window)[0]
+    troughs_indices = _find_peaks(-data, distance=window)[0]
     if len(troughs_indices) < 3:
         return []
 
@@ -287,7 +287,7 @@ def find_triple_top(data, window=20, tolerance=0.05):
     :param tolerance: Tolerance for the price difference between peaks.
     :return: Indices where a Triple Top pattern might be forming.
     """
-    peaks_indices = find_peaks(data, distance=window)[0]
+    peaks_indices = _find_peaks(data, distance=window)[0]
     potential_patterns = []
     # This simplified logic checks for three peaks of similar height
     for i in range(2, len(peaks_indices)):
@@ -305,8 +305,7 @@ def find_triple_bottom(data, window=20, tolerance=0.05):
     :param tolerance: Tolerance for the price difference between troughs.
     :return: Indices where a Triple Bottom pattern might be forming.
     """
-    from scipy.signal import find_peaks
-    troughs_indices = find_peaks(-data, distance=window)[0]
+    troughs_indices = _find_peaks(-data, distance=window)[0]
     potential_patterns = []
     # This simplified logic checks for three troughs of similar depth
     for i in range(2, len(troughs_indices)):

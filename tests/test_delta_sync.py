@@ -109,3 +109,53 @@ def test_the_send_loop_cannot_hang_the_whole_sync():
     assert "asyncio.wait_for" in fire, fire
     assert "timeout=" in fire
     assert "asyncio.TimeoutError" in fire
+
+
+def test_a_broken_connection_leaves_no_gap_in_the_transactions(monkeypatch, tmp_path):
+    """Page one is new, then the connection drops before the known ones.
+
+    Storing page one would hide what lies between: the next sync stops at the
+    first id it knows. So page one waits for the next sync."""
+    import asyncio
+
+    monkeypatch.setattr(tr_api, "TR_CREDENTIALS_DIR", tmp_path)
+    uid = "interrupted"
+    tr_api._mem_drop(uid)
+    conn = tr_api.TRConnection(uid)
+    known = [{"id": "old", "timestamp": "2025-01-01T10:00:00+0000"}]
+    conn._save_transactions_cache(known)
+    conn.is_connected = True
+
+    def entry(name, day):
+        return {"id": name, "timestamp": f"{day}T10:00:00+0000", "amount": {"value": 1}}
+
+    pages = {None: {"items": [entry("new-2", "2025-03-01")], "cursors": {"after": "p2"}},
+             "p2": {"items": [entry("new-1", "2025-02-01"), entry("old", "2025-01-01")]}}
+
+    class Api:
+        broken = True
+
+        async def timeline_transactions(self, after=None):
+            if after and self.broken:
+                raise ConnectionError("gone")
+            self.after = after
+
+    conn.api = Api()
+
+    async def receive():
+        return "sub", {}, pages[conn.api.after]
+
+    async def unsubscribe(sub_id):
+        return True
+
+    monkeypatch.setattr(conn, "_recv_response", receive)
+    monkeypatch.setattr(conn, "_unsubscribe_quietly", unsubscribe)
+
+    def sync():
+        found = asyncio.run(conn._fetch_timeline_transactions())
+        conn._save_transactions_cache(found)
+        return [txn["id"] for txn in found]
+
+    assert sync() == ["old"]
+    conn.api.broken = False
+    assert sync() == ["new-2", "new-1", "old"]
