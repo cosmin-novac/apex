@@ -117,7 +117,7 @@ sidebar = html.Div([
         dbc.NavLink([html.I(className="bi bi-graph-up me-2"), html.Span("Backtesting", id="nav-text-backtesting")], href="/backtesting", id="backtesting-link", className="nav-link-modern"),
         # Riskbands stays routed, but is hidden from the menu until the feature is ready.
         # dbc.NavLink([html.I(className="bi bi-shield-check me-2"), html.Span("Exit Strategy Riskbands", id="nav-text-riskbands")], href="/riskbands", id="riskbands-link", className="nav-link-modern"),
-        dbc.NavLink([html.I(className="bi bi-currency-dollar me-2"), html.Span("The Real Cost", id="nav-text-realcost")], href="/realcost", id="realcost-link", className="nav-link-modern"),
+        dbc.NavLink([html.I(className="bi bi-currency-euro me-2"), html.Span("The Real Cost", id="nav-text-realcost")], href="/realcost", id="realcost-link", className="nav-link-modern"),
         dbc.NavLink([html.I(className="bi bi-house-door me-2"), html.Span("Buy or Rent", id="nav-text-buyrent")], href="/buyrent", id="buyrent-link", className="nav-link-modern"),
         dbc.NavLink([html.I(className="bi bi-trophy me-2"), html.Span("Rank Lab", id="nav-text-megacap")], href="/ranks", id="megacap-link", className="nav-link-modern"),
     ], vertical=True, pills=True, className="sidebar-nav"),

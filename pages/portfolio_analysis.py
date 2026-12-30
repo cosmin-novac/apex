@@ -501,7 +501,7 @@ def _create_tr_connect_modal(lang="en"):
             ], className="d-flex align-items-center")
         ], close_button=True),
         dbc.ModalBody([
-            create_tr_connector_card(),
+            create_tr_connector_card(lang),
         ]),
     ], id="tr-connect-modal", size="md", centered=True, className="tr-modal", is_open=False)
 
@@ -602,26 +602,17 @@ def layout(lang="en"):
     # Demo Account Banner, only visible in demo mode
     html.Div(
         [
-            html.I(className="bi bi-info-circle-fill me-2"),
-            html.Strong(t("pa.demo_account", lang)),
-            html.Span(t("pa.demo_banner", lang), className="ms-1"),
-            html.A(t("pa.demo_login", lang), href="#", id="demo-login-link", className="text-white fw-bold text-decoration-underline ms-1"),
-            html.Span(t("pa.demo_suffix", lang), id="demo-banner-suffix"),
-            html.Div(t("pa.local_only", lang), id="demo-banner-local-note",
-                     style={"fontSize": "0.78rem", "fontWeight": "600", "opacity": "0.95", "marginTop": "4px"}),
+            html.Div([
+                html.Strong(t("pa.demo_account", lang)), " ",
+                html.Span(t("pa.demo_banner", lang)), " ",
+                html.A(t("pa.demo_login", lang), href="#", id="demo-login-link"),
+                html.Span(t("pa.demo_suffix", lang), id="demo-banner-suffix"),
+            ]),
+            html.Div([html.I(className="bi bi-lock me-1"), t("pa.local_only", lang)],
+                     id="demo-banner-local-note"),
         ],
         id="demo-banner",
-        style={
-            "display": "none",
-            "backgroundColor": "#f59e0b",
-            "color": "#fff",
-            "padding": "8px 16px",
-            "textAlign": "center",
-            "fontSize": "0.85rem",
-            "fontWeight": "500",
-            "borderRadius": "6px",
-            "marginBottom": "8px",
-        },
+        style={"display": "none"},
     ),
 
     # Sticky Header Bar
@@ -1141,9 +1132,7 @@ def register_callbacks(app):
     # Logged out -> open the local login modal. Logged in -> open the TR connect
     # modal so the user can sync real data.
     @app.callback(
-        [Output("tr-connect-modal", "is_open", allow_duplicate=True),
-         Output("auth-modal", "is_open", allow_duplicate=True),
-         Output("auth-mode-store", "data", allow_duplicate=True)],
+        Output("tr-connect-modal", "is_open", allow_duplicate=True),
         Input("demo-login-link", "n_clicks"),
         State("current-user-store", "data"),
         prevent_initial_call=True,
@@ -1152,9 +1141,26 @@ def register_callbacks(app):
         if not n_clicks:
             raise PreventUpdate
         if auth.current_uid(current_user):
-            return True, no_update, no_update
-        # Not logged in -> open the login modal in login mode.
-        return no_update, True, "login"
+            return True
+        raise PreventUpdate
+
+    # Logged out: press the sidebar's login button, so the window opens the
+    # same way from both places (components/auth_modal.py).
+    app.clientside_callback(
+        """
+        function(n, uid) {
+            if (n && !uid) {
+                var btn = document.getElementById("open-login-btn");
+                if (btn) btn.click();
+            }
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("demo-login-link", "title"),
+        Input("demo-login-link", "n_clicks"),
+        State("current-user-store", "data"),
+        prevent_initial_call=True,
+    )
     
     # ── Auto-reset demo mode once the vault has settled ──
     # This is the SINGLE source of truth for demo-mode transitions on auth
@@ -1332,17 +1338,7 @@ def register_callbacks(app):
         show_demo = demo_mode or not current_user
         uid = auth.current_uid(current_user)
 
-        banner_style = {
-            "display": "block" if show_demo else "none",
-            "backgroundColor": "#f59e0b",
-            "color": "#fff",
-            "padding": "8px 16px",
-            "textAlign": "center",
-            "fontSize": "0.85rem",
-            "fontWeight": "500",
-            "borderRadius": "6px",
-            "marginBottom": "8px",
-        }
+        banner_style = {"display": "block" if show_demo else "none"}
         # Choose link label + suffix based on whether user is logged in
         if uid:
             link_text = t("pa.demo_login_connected", lang)
@@ -1405,7 +1401,8 @@ def register_callbacks(app):
         return (no_update, no_update, False, True, no_update,
                 {"display": "none"}, {"display": "none"},
                 {"display": "block"}, {"display": "none"},
-                "syncing", "connection-status syncing", "Syncing data...")
+                "syncing", "connection-status syncing",
+                t("tr.st_syncing", get_lang(lang_data)))
     
     # ── The actions menu ──
     # Each item clicks the real button, which is still in the DOM behind a
@@ -1565,7 +1562,7 @@ def register_callbacks(app):
             True, True,
             {"display": "none"}, {"display": "none"},
             {"display": "block"}, {"display": "none"},
-            "syncing", "connection-status syncing", "Loading daily prices...",
+            "syncing", "connection-status syncing", t("tr.st_daily_prices", lang),
         )
 
     # Update metrics when data changes
