@@ -5382,13 +5382,8 @@ body.theme-night {
     color: var(--ink-color);
 }
 
-.auth-modal .modal-dialog { max-width: 400px; }
-.tr-modal .modal-dialog { max-width: 440px; }
-@media (max-width: 575px) {
-    .auth-modal .modal-dialog,
-    .tr-modal .modal-dialog { max-width: none; margin: 12px; }
-}
-
+.modal-dialog.auth-modal { max-width: 400px; }
+.modal-dialog.tr-modal { max-width: 440px; }
 .auth-modal .modal-content,
 .tr-modal .modal-content {
     background: var(--card-bg);
@@ -5576,4 +5571,32 @@ body.theme-night .lp-card {
     --lp-muted: #6b7480;
     --lp-rule: #e4e1da;
     --lp-accent: #1d4ed8;
+}
+
+/* On a phone both login windows take the whole page and cannot be zoomed.
+   Fields already have 16px text, so an iPhone does not zoom into them.
+   touch-action stops the pinch; assets/login_viewport.js undoes a zoom that
+   was there before the window opened. */
+@media (max-width: 767.98px) {
+    .auth-modal,
+    .auth-modal *,
+    .tr-modal,
+    .tr-modal * { touch-action: pan-y; }
+
+    .modal-dialog.auth-modal,
+    .modal-dialog.tr-modal {
+        max-width: none;
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+        align-items: stretch;
+    }
+    .auth-modal .modal-content,
+    .tr-modal .modal-content {
+        min-height: 100vh;
+        min-height: 100dvh;
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .tr-modal .modal-header { border-radius: 0; }
 }
