@@ -18,6 +18,7 @@ import json
 import logging
 import threading
 import math
+import re
 import time
 from collections import OrderedDict
 
@@ -26,7 +27,8 @@ _log = logging.getLogger(__name__)
 # Import the TR connector component
 from components.tr_connector import create_tr_connector_card, register_tr_callbacks
 from components.tr_api import fetch_all_data, is_connected, reconnect, drop_connection
-from components.benchmark_data import get_benchmark_data, BENCHMARKS
+from components.benchmark_data import get_benchmark_data, data_version, BENCHMARKS
+from components.portfolio_history import extract_isin_from_icon
 from components.i18n import t, get_lang
 from components import auth
 from core import utils as cu
@@ -352,33 +354,231 @@ def position_range_pl(price_history, quantity, start_date):
     return round(pl, 2), round(pct, 2)
 
 
-def classify_activity(title_raw, subtitle_raw, lang):
-    """Return (label, icon, badge_color) for a Trade Republic activity row.
+# Words that name an activity in a transaction title. Whole words only: the
+# title is often the instrument, and Kaufland is not a purchase, Pinterest no
+# interest and Coffee Holding no fee.
+_TITLE_KINDS = [
+    ("sell", r"verkauf\w*|sell"),
+    ("buy", r"kauf|kauforder|buy"),
+    ("dividend", r"\w*dividende|dividend"),
+    ("interest", r"zinsen|interest"),
+    ("deposit", r"einzahlung|deposit"),
+    ("withdrawal", r"auszahlung|withdraw\w*"),
+    ("tax", r"steuer\w*|tax|taxes"),
+    ("fee", r"gebühr\w*|fee|fees"),
+]
+_TITLE_KINDS = [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in _TITLE_KINDS]
 
-    Order matters: "kauf" is a substring of "verkauf", so sells must be
-    matched before buys or every German sale renders as a purchase.
+
+def activity_kind(title, subtitle):
+    """What a Trade Republic transaction is, or "other".
+
+    The subtitle states the kind of booking ("Kauforder", "Dividende"), so it
+    decides. The title only counts when the subtitle says nothing, because on
+    a trade or a dividend it holds the name of the instrument.
     """
-    tl = (title_raw or "").lower()
-    s = (subtitle_raw or "").lower()
-    if "sparplan" in s or "sparplan" in tl:
-        return t("pa.savings_plan", lang), "bi-arrow-repeat", "info"
-    if "verkauf" in s or "verkauf" in tl or "sell" in s or "sell" in tl:
-        return t("pa.sell", lang), "bi-cart-dash", "warning"
-    if "kauf" in s or "kauf" in tl or "buy" in s or "buy" in tl:
-        return t("pa.buy", lang), "bi-cart-plus", "info"
-    if "dividende" in s or "dividend" in tl or "dividende" in tl:
-        return t("pa.dividend", lang), "bi-cash-coin", "success"
-    if "zinsen" in tl or "interest" in tl:
-        return t("pa.interest_activity", lang), "bi-cash-coin", "success"
-    if "einzahlung" in tl or "deposit" in tl:
-        return t("pa.deposit", lang), "bi-box-arrow-in-down", "success"
-    if "auszahlung" in tl or "withdraw" in tl or "gesendet" in s:
-        return t("pa.withdrawal", lang), "bi-box-arrow-up", "danger"
-    if "steuer" in tl or "tax" in tl:
-        return t("pa.tax", lang), "bi-receipt", "secondary"
-    if "gebühr" in tl or "fee" in tl:
-        return t("pa.fee", lang), "bi-receipt", "secondary"
-    return t("pa.activity", lang), "bi-clock-history", "primary"
+    s = str(subtitle or "").strip().lower()
+    title = str(title or "").strip().lower()
+    if "sparplan" in s:
+        return "savings_plan"
+    # "kauf" is part of "verkauf", so sells are matched first.
+    if "verkauf" in s or "sell" in s:
+        return "sell"
+    if "kauf" in s or "buy" in s:
+        return "buy"
+    if "dividend" in s:
+        return "dividend"
+    if s in ("zinszahlung", "festzins"):
+        return "interest"
+    if s == "gesendet":
+        return "withdrawal"
+    if "steuer" in s:
+        return "tax"
+    if "gebühr" in s:
+        return "fee"
+    if "sparplan" in title:
+        return "savings_plan"
+    for kind, pattern in _TITLE_KINDS:
+        if pattern.search(title):
+            return kind
+    return "other"
+
+
+_ACTIVITY_BADGES = {
+    "savings_plan": ("pa.savings_plan", "bi-arrow-repeat", "info"),
+    "sell": ("pa.sell", "bi-cart-dash", "warning"),
+    "buy": ("pa.buy", "bi-cart-plus", "info"),
+    "dividend": ("pa.dividend", "bi-cash-coin", "success"),
+    "interest": ("pa.interest_activity", "bi-cash-coin", "success"),
+    "deposit": ("pa.deposit", "bi-box-arrow-in-down", "success"),
+    "withdrawal": ("pa.withdrawal", "bi-box-arrow-up", "danger"),
+    "tax": ("pa.tax", "bi-receipt", "secondary"),
+    "fee": ("pa.fee", "bi-receipt", "secondary"),
+    "other": ("pa.activity", "bi-clock-history", "primary"),
+}
+
+
+def classify_activity(title_raw, subtitle_raw, lang):
+    """Return (label, icon, badge_color) for a Trade Republic activity row."""
+    key, icon, color = _ACTIVITY_BADGES[activity_kind(title_raw, subtitle_raw)]
+    return t(key, lang), icon, color
+
+
+def txn_isin(txn):
+    """The instrument of a transaction, or "" if it has none."""
+    return (extract_isin_from_icon(txn.get("icon") or "", txn.get("title"))
+            or txn.get("isin") or txn.get("instrumentId") or "")
+
+
+def parse_amount(value):
+    """A transaction amount as a float; 0.0 when there is none."""
+    if isinstance(value, dict):
+        for key in ("amount", "value", "val"):
+            if key in value:
+                return parse_amount(value[key])
+        return 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        cleaned = "".join(ch for ch in value if ch.isdigit() or ch in ",.-")
+        if "," in cleaned and "." in cleaned:
+            # The separator that comes last is the decimal one.
+            thousands = "." if cleaned.rfind(",") > cleaned.rfind(".") else ","
+            cleaned = cleaned.replace(thousands, "")
+        cleaned = cleaned.replace(",", ".")
+        try:
+            return float(cleaned)
+        except ValueError:
+            return 0.0
+    return 0.0
+
+
+# Bookings that change a holding without a price of their own.
+_SPLIT_SUBTITLES = {"Aktiensplit", "Bonusaktien"}
+_EXCHANGE_SUBTITLES = {"Tausch", "Fusion", "Spin-off"}
+
+
+def realized_profits(transactions):
+    """[(date, profit)] for every sale whose purchase cost is known.
+
+    The profit is the money received minus the average cost of the shares
+    sold. A sale is left out when its cost cannot be worked out: shares that
+    arrived in a merger or a transfer carry no purchase price.
+    """
+    held = {}  # isin -> [shares, cost], or None once the cost is unknown
+    result = []
+    for txn in sorted(transactions or [], key=lambda x: str(x.get("timestamp") or "")):
+        subtitle = txn.get("subtitle") or ""
+        isin = txn_isin(txn)
+        shares = parse_amount(txn.get("shares"))
+        if not isin or shares <= 0:
+            continue
+        if subtitle in _EXCHANGE_SUBTITLES:
+            held[isin] = None
+            continue
+        position = held.setdefault(isin, [0.0, 0.0])
+        if position is None:
+            continue
+        amount = abs(parse_amount(txn.get("amount")))
+        if subtitle in _SPLIT_SUBTITLES or activity_kind("", subtitle) in ("buy", "savings_plan"):
+            position[0] += shares
+            position[1] += amount
+        elif subtitle == "Reverse Split":
+            position[0] = max(0.0, position[0] - shares)
+        elif activity_kind("", subtitle) == "sell":
+            if shares > position[0] * 1.001:
+                held[isin] = None
+                continue
+            cost = position[1] * min(1.0, shares / position[0])
+            position[0] = max(0.0, position[0] - shares)
+            position[1] -= cost
+            result.append((str(txn.get("timestamp") or "")[:10], amount - cost))
+    return result
+
+
+def _holding_steps(position, transactions):
+    """(date, shares held, capital put in) after every trade in a position.
+
+    None when the trades do not add up to the shares held today, for example
+    after a transfer from another bank.
+    """
+    steps, shares, capital = [], 0.0, 0.0
+    for txn in sorted(transactions, key=lambda x: str(x.get("timestamp") or "")):
+        count = parse_amount(txn.get("shares"))
+        amount = abs(parse_amount(txn.get("amount")))
+        kind = activity_kind("", txn.get("subtitle"))
+        if count <= 0:
+            continue
+        if kind in ("buy", "savings_plan"):
+            shares, capital = shares + count, capital + amount
+        elif kind == "sell":
+            shares, capital = shares - count, capital - amount
+        else:
+            continue
+        steps.append((str(txn.get("timestamp") or "")[:10], shares, capital))
+    quantity = float(position.get("quantity") or 0)
+    if not steps or quantity <= 0 or abs(shares - quantity) > 0.01 * quantity:
+        return None
+    return steps
+
+
+def build_filtered_history(positions, position_histories, selected_classes, transactions=None):
+    """Daily value and capital of the open positions in the chosen classes.
+
+    A position counts from its first trade, with the shares held on each day.
+    Counting today's shares and cost from the first day of the portfolio made
+    every later purchase look like a sudden gain. Where the trades are not
+    known, today's holding counts from the first day it has a price.
+    """
+    by_isin = {}
+    for txn in transactions or []:
+        by_isin.setdefault(txn_isin(txn), []).append(txn)
+
+    parts = []
+    for pos in positions:
+        isin = pos.get("isin", "")
+        points = (position_histories.get(isin) or {}).get("history") or []
+        prices = {p["date"]: p["price"] for p in points
+                  if p.get("date") and (p.get("price") or 0) > 0}
+        if get_position_asset_class(pos) not in selected_classes or not prices:
+            continue
+        steps = _holding_steps(pos, by_isin.get(isin, []))
+        if steps is None:
+            quantity = float(pos.get("quantity") or 0)
+            cost = pos.get("invested")
+            if cost is None:
+                cost = quantity * float(pos.get("averageBuyIn") or 0)
+            steps = [(min(prices), quantity, float(cost))]
+        held = pd.DataFrame(steps, columns=["date", "shares", "capital"])
+        held = held.drop_duplicates("date", keep="last").set_index("date")
+        parts.append((pd.Series(prices), held))
+    if not parts:
+        return []
+
+    days = sorted(set().union(*(set(p.index) | set(h.index) for p, h in parts)))
+    value = pd.Series(0.0, index=days)
+    capital = pd.Series(0.0, index=days)
+    for prices, held in parts:
+        held = held.reindex(days).ffill().fillna(0.0)
+        # A trade can be booked a day before the first known price.
+        price = prices.reindex(days).ffill().bfill()
+        value += held["shares"] * price
+        capital += held["capital"]
+    return [{"date": day, "value": float(value[day]), "invested": float(capital[day])}
+            for day in days if value[day] > 0]
+
+
+def year_start_index(dates, year):
+    """Position of the last value before ``year``, the base of a YTD return.
+
+    1 January itself counts as such a value: markets are closed, so a daily
+    series repeats the last close of December there. A series that starts
+    later in the year uses its first value. None if there is no value at all.
+    """
+    if not len(dates):
+        return None
+    before = int((pd.to_datetime(pd.Series(list(dates))) <= datetime(year, 1, 1)).sum())
+    return max(0, before - 1)
 
 
 # Timeframe pill-bar constants (shared between layout and callbacks)
@@ -424,6 +624,8 @@ _BENCHMARK_COLORS = {
     "URTH": "#1baf7a",    # MSCI World: aqua
     "^GDAXI": "#eda100",  # DAX: yellow
     "^STOXX": "#e87ba4",  # STOXX 600: magenta
+    "BTC-EUR": BENCHMARKS["BTC-EUR"]["color"],
+    "4GLD.DE": BENCHMARKS["4GLD.DE"]["color"],
 }
 
 
@@ -1768,8 +1970,7 @@ def register_callbacks(app):
         if not selected:
             return t("pa.no_bench", lang)
         if len(selected) == 1:
-            names = {"^GSPC": "S&P 500", "^GDAXI": "DAX", "URTH": "MSCI World", "^IXIC": "NASDAQ", "^STOXX": "STOXX 600"}
-            return names.get(selected[0], selected[0])
+            return _bench_name(selected[0])
         return t("pa.n_bench", lang).replace("{n}", str(len(selected)))
 
     # (Timeframe label is now shown inline in pill bar, no callback needed)
@@ -1856,13 +2057,10 @@ def register_callbacks(app):
             end_date = df['date'].max()
             current_value = df['value'].iloc[-1]
 
-            # Get total invested (from latest 'invested' field or fallback to portfolio data)
+            # The capital paid in, from the same series as the past values it
+            # is compared with. The portfolio's investedAmount is the purchase
+            # cost of the open positions, which is a different number.
             total_invested = df['invested'].iloc[-1] if 'invested' in df.columns else current_value
-
-            # Also try getting from portfolio data directly
-            portfolio = data.get("data", {})
-            if portfolio.get("investedAmount", 0) > 0:
-                total_invested = portfolio["investedAmount"]
 
             def calc_return_on_investment(days_ago):
                 """Calculate return and absolute change compared to invested amount at that time."""
@@ -1883,10 +2081,10 @@ def register_callbacks(app):
 
             # YTD (since January 1st)
             ytd_return, ytd_abs = 0, 0
-            ytd_start = df[df['date'] >= datetime(datetime.now().year, 1, 1)]
-            if len(ytd_start) > 0 and 'invested' in df.columns:
-                ytd_invested = ytd_start['invested'].iloc[0]
-                ytd_value = ytd_start['value'].iloc[0]
+            if 'invested' in df.columns:
+                ytd_start = df.iloc[year_start_index(df['date'], end_date.year)]
+                ytd_invested = ytd_start['invested']
+                ytd_value = ytd_start['value']
                 ytd_profit = ytd_value - ytd_invested
                 current_profit = current_value - total_invested
                 ytd_abs = current_profit - ytd_profit
@@ -1987,8 +2185,8 @@ def register_callbacks(app):
             rng_start = range_start_date(selected_range, end_dt)
             rng_start_str = rng_start.strftime("%Y-%m-%d") if rng_start else None
 
-            # Price gains over the window, from the portfolio history: value
-            # change minus capital added. On 'max' the portfolio totals apply.
+            # Result over the window, from the portfolio history: value change
+            # minus capital added. On 'max' the portfolio totals apply.
             if rng_start_str and history:
                 def _hist_at(key, date_str):
                     val = None
@@ -2006,7 +2204,6 @@ def register_callbacks(app):
                 v_now = float(history[-1].get("value", total_value) or 0)
                 i_now = float(history[-1].get("invested", invested) or 0)
                 profit = (v_now - v_start) - (i_now - i_start)
-                profit_pct = (profit / v_start * 100) if v_start > 0 else 0.0
 
             def fmt_eur(val):
                 return cu.fmt_eur(val, lang, signed=val != 0)
@@ -2014,34 +2211,10 @@ def register_callbacks(app):
             def fmt_pct(val):
                 return cu.fmt_pct(val, lang, signed=val != 0)
 
-            def parse_amount(value):
-                if value is None:
-                    return 0.0
-                if isinstance(value, (int, float)):
-                    return float(value)
-                if isinstance(value, dict):
-                    for key in ("amount", "value", "val"):
-                        if key in value:
-                            return parse_amount(value[key])
-                    return 0.0
-                if isinstance(value, str):
-                    cleaned = "".join(ch for ch in value if ch.isdigit() or ch in ",.-")
-                    if cleaned.count(",") > 0 and cleaned.count(".") == 0:
-                        cleaned = cleaned.replace(",", ".")
-                    try:
-                        return float(cleaned)
-                    except Exception:
-                        return 0.0
-                return 0.0
-
-            def lower_text(txn, key):
-                return str(txn.get(key, "")).strip().lower()
-
             dividends = 0.0
             interest = 0.0
             fees = 0.0
             taxes = 0.0
-            realized = 0.0
             
             # Track dividends per ISIN for the securities table
             dividends_per_isin = {}
@@ -2053,24 +2226,31 @@ def register_callbacks(app):
                     ts = str(txn.get("timestamp", ""))[:10]
                     if ts and ts < rng_start_str:
                         continue
-                title = lower_text(txn, "title")
-                subtitle = lower_text(txn, "subtitle")
                 amount = parse_amount(txn.get("amount"))
-                is_dividend = "dividende" in subtitle or "dividend" in subtitle or "dividende" in title or "dividend" in title
-                if is_dividend:
+                kind = activity_kind(txn.get("title"), txn.get("subtitle"))
+                if kind == "dividend":
                     dividends += amount
-                    # Try to attribute to an ISIN
-                    txn_isin = txn.get("isin") or txn.get("instrumentId") or ""
-                    if txn_isin:
-                        dividends_per_isin[txn_isin] = dividends_per_isin.get(txn_isin, 0) + amount
-                if "zinsen" in title or "interest" in title:
+                    isin = txn_isin(txn)
+                    if isin:
+                        dividends_per_isin[isin] = dividends_per_isin.get(isin, 0) + amount
+                elif kind == "interest":
                     interest += amount
-                if "gebühr" in title or "fee" in title or "gebühr" in subtitle or "fee" in subtitle:
+                elif kind == "fee":
                     fees += abs(amount)
-                if "steuer" in title or "tax" in title or "steuer" in subtitle or "tax" in subtitle:
+                elif kind == "tax":
                     taxes += abs(amount)
-                if "verkauf" in title or "sell" in title:
-                    realized += amount
+
+            # The sales inside the window. Their cost comes from purchases
+            # that may lie before it, so the whole list is passed in.
+            realized = sum(gain for day, gain in realized_profits(transactions)
+                           if not rng_start_str or day >= rng_start_str)
+
+            # The history counts cash, so its change already contains the
+            # dividends, interest and sales listed below. Take them out here,
+            # or the net total would count them twice.
+            if rng_start_str and history:
+                profit -= dividends + interest + realized
+                profit_pct = (profit / v_start * 100) if v_start > 0 else 0.0
 
             net_sum = profit + dividends + interest + realized - fees - taxes
 
@@ -2509,96 +2689,6 @@ def register_callbacks(app):
         classes = ["tf-pill active" if i == selected_idx else "tf-pill" for i in range(len(_TF_IDS))]
         return (value, *classes)
     
-    def _build_filtered_history(positions, position_histories, selected_classes, portfolio_data):
-        """Build aggregated history from per-position histories filtered by asset class.
-        
-        Args:
-            positions: List of position dicts with isin, instrumentType, quantity, averageBuyIn
-            position_histories: Dict of {isin: {history: [...], quantity, instrumentType, name}}
-            selected_classes: Set of asset classes to include
-            portfolio_data: Full portfolio data for fallback values
-            
-        Returns:
-            List of {date, value, invested} dicts representing filtered portfolio history
-        """
-        if not position_histories:
-            return []
-        
-        # Filter positions by asset class
-        filtered_isins = set()
-        for pos in positions:
-            isin = pos.get('isin', '')
-            asset_class = get_position_asset_class(pos)
-            if asset_class in selected_classes and isin in position_histories:
-                filtered_isins.add(isin)
-        
-        if not filtered_isins:
-            return []
-        
-        # Collect all dates across all filtered positions
-        all_dates = set()
-        for isin in filtered_isins:
-            pos_data = position_histories.get(isin, {})
-            for point in pos_data.get('history', []):
-                all_dates.add(point.get('date', ''))
-        
-        if not all_dates:
-            return []
-        
-        sorted_dates = sorted(all_dates)
-        
-        # Build position lookup with quantities and invested amounts
-        position_info = {}
-        for pos in positions:
-            isin = pos.get('isin', '')
-            if isin in filtered_isins:
-                position_info[isin] = {
-                    'quantity': pos.get('quantity', 0),
-                    'invested': pos.get('invested', pos.get('quantity', 0) * pos.get('averageBuyIn', 0)),
-                }
-        
-        # Aggregate value for each date
-        history = []
-        # Build price lookup per isin per date
-        price_lookup = {}
-        for isin in filtered_isins:
-            pos_data = position_histories.get(isin, {})
-            price_lookup[isin] = {}
-            last_price = None
-            for point in sorted(pos_data.get('history', []), key=lambda x: x.get('date', '')):
-                date = point.get('date', '')
-                price = point.get('price', 0)
-                if price > 0:
-                    last_price = price
-                price_lookup[isin][date] = last_price or price
-        
-        total_invested = sum(pi['invested'] for pi in position_info.values())
-        
-        for date in sorted_dates:
-            total_value = 0
-            for isin in filtered_isins:
-                qty = position_info.get(isin, {}).get('quantity', 0)
-                # Get price for this date, or interpolate from nearest known price
-                prices = price_lookup.get(isin, {})
-                price = prices.get(date)
-                if price is None:
-                    # Find nearest earlier price
-                    earlier_dates = [d for d in prices.keys() if d <= date]
-                    if earlier_dates:
-                        price = prices.get(max(earlier_dates), 0)
-                    else:
-                        price = 0
-                total_value += qty * (price or 0)
-            
-            if total_value > 0:
-                history.append({
-                    'date': date,
-                    'value': total_value,
-                    'invested': total_invested,
-                })
-        
-        return history
-    
     def build_portfolio_chart(data_json, chart_type, selected_range, benchmarks, include_benchmarks, asset_class=None, use_deposits=False, lang="en"):
         # No route guard here: pages stay mounted across navigation, so an
         # empty figure produced while another page is visible would stick when
@@ -2645,6 +2735,10 @@ def register_callbacks(app):
                 ",".join(map(str, benchmarks)),
                 asset_filter_str,
                 "deposits" if use_deposits else "trades",
+                lang,
+                # Without this, a chart drawn before the index prices had
+                # loaded would stay without them until the next sync.
+                data_version(),
             ])
 
             cached_fig = _fig_cache_get(cache_key)
@@ -2666,7 +2760,7 @@ def register_callbacks(app):
             
             # If asset filter is active and we have position histories, build filtered history
             if asset_filter_active and position_histories:
-                history = _build_filtered_history(positions, position_histories, selected_classes, data.get("data", {}))
+                history = build_filtered_history(positions, position_histories, selected_classes, transactions)
                 use_cached = False  # Must recalculate for filtered data
             
             if not history:
@@ -3352,8 +3446,7 @@ def register_callbacks(app):
                 idx = df.loc[mask].index[-1] if mask.any() else 0
                 return _twr_return_since(idx)
 
-            ytd_mask = df['date'] >= datetime(last_date.year, 1, 1)
-            ytd_return = _twr_return_since(df.loc[ytd_mask].index[0]) if ytd_mask.any() else None
+            ytd_return = _twr_return_since(year_start_index(df['date'], last_date.year))
 
             rows = [{
                 "asset": t("pa.your_portfolio", lang),
@@ -3386,10 +3479,8 @@ def register_callbacks(app):
                 bdf = bdf.sort_values('Date')
                 current_bench = bdf['Close'].iloc[-1]
 
-                ytd_bench = bdf[bdf['Date'] >= datetime(last_date.year, 1, 1)]
-                ytd_b = None
-                if len(ytd_bench) > 0:
-                    ytd_b = (current_bench - ytd_bench['Close'].iloc[0]) / ytd_bench['Close'].iloc[0] * 100
+                ytd_base = bdf['Close'].iloc[year_start_index(bdf['Date'], last_date.year)]
+                ytd_b = (current_bench - ytd_base) / ytd_base * 100 if ytd_base > 0 else None
 
                 # "Total" is the same window as the portfolio's own history, so
                 # the two Total cells answer the same question.

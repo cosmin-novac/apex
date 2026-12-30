@@ -63,6 +63,13 @@ try:
 except Exception as exc:
     log.warning("Benchmark cache warm-up failed during startup: %s", exc)
 
+# The backtesting page opens with Bitcoin, so fetch its recent prices now.
+try:
+    from pages.backtesting_sim import warm_btc_prices
+    warm_btc_prices()
+except Exception as exc:
+    log.warning("Bitcoin price warm-up failed during startup: %s", exc)
+
 app = dash.Dash(
     __name__,
     title="Apex",

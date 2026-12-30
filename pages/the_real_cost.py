@@ -27,6 +27,12 @@ def _fmt(val: float, lang: str = "de") -> str:
     return cu.fmt_eur(val, lang, decimals=0)
 
 
+def _fmt_rate(rate: float, lang: str = "de") -> str:
+    """Format a rate with only the decimals it needs: 7, or 7,5 in German."""
+    decimals = next((d for d in (0, 1) if round(rate, d) == rate), 2)
+    return cu.fmt_num(rate, lang, decimals)
+
+
 def _make_preset_card(opt: dict, idx: int, lang: str = "en") -> dbc.Col:
     return dbc.Col(
         html.Div(
@@ -139,9 +145,10 @@ def register_callbacks(app):
         [Output("custom-item-name", "value"),
          Output("custom-item-cost", "value")],
         [Input({"type": "preset-card", "index": ALL}, "n_clicks")],
+        [State("lang-store", "data")],
         prevent_initial_call=True,
     )
-    def fill_from_preset(n_clicks_list):
+    def fill_from_preset(n_clicks_list, lang_data):
         triggered = ctx.triggered_id
         if triggered is None or not isinstance(triggered, dict):
             return no_update, no_update
@@ -149,7 +156,7 @@ def register_callbacks(app):
         if idx is None or all(n == 0 for n in n_clicks_list):
             return no_update, no_update
         opt = PRESET_OPTIONS[idx]
-        return t(opt["i18n"], "en"), opt["cost"]
+        return t(opt["i18n"], get_lang(lang_data)), opt["cost"]
 
     # Main calculation (submit button or recalc only)
     @app.callback(
@@ -170,8 +177,9 @@ def register_callbacks(app):
         lang = get_lang(lang_data)
 
         # Defaults
-        age = age or 25
-        growth = growth or 7
+        # Only an empty field falls back. A growth rate of 0 is an answer.
+        age = 25 if age is None else age
+        growth = 7 if growth is None else growth
         item_name = item_name or t("rc.purchase", lang)
 
         if item_cost is None or item_cost <= 0:
@@ -201,8 +209,10 @@ def register_callbacks(app):
             setTimeout(function() {
                 var el = document.getElementById('real-cost-results');
                 if (el) {
-                    var rect = el.getBoundingClientRect();
-                    window.scrollBy({top: rect.top - 20, behavior: 'smooth'});
+                    // On desktop the page scrolls inside its column, not in
+                    // the window. scrollIntoView works for both.
+                    el.style.scrollMarginTop = '20px';
+                    el.scrollIntoView({block: 'start', behavior: 'smooth'});
                 }
             }, 80);
             return '';
@@ -290,7 +300,7 @@ def _build_results(name, cost, age, growth, years_left, future_value, lost, mult
                         ], className="result-icon"),
                         html.Div(t("rc.true_cost", lang), className="result-card-label"),
                         html.Div(_fmt(future_value, lang), className="result-card-value text-primary-custom"),
-                        html.Div(t("rc.true_cost_sub", lang).format(years_left=years_left, growth=growth),
+                        html.Div(t("rc.true_cost_sub", lang).format(years_left=years_left, growth=_fmt_rate(growth, lang)),
                                  className="result-card-sub"),
                     ], className="result-card"),
                     md=4, sm=12, className="mb-3",
@@ -333,7 +343,7 @@ def _build_results(name, cost, age, growth, years_left, future_value, lost, mult
                        style={"color": "#f59e0b", "fontSize": "1.2rem"}),
                 html.Span(
                     t("rc.insight", lang).format(
-                        name=name, cost=_fmt(cost, lang), growth=growth,
+                        name=name, cost=_fmt(cost, lang), growth=_fmt_rate(growth, lang),
                         future_value=_fmt(future_value, lang), lost=_fmt(lost, lang),
                     ),
                     className="insight-text",
