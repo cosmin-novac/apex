@@ -26,12 +26,27 @@ from components.tr_api import (
     decrypt_credentials,
 )
 from components import auth
-from components.i18n import t, get_lang
+from components.i18n import t, get_lang, tr_message
 from core import utils as cu
 
 
-def _tr_error_alert(message, color="warning"):
-    return dbc.Alert(message or "Trade Republic sync failed. Please try again.", color=color, className="mb-0 small")
+def _tr_error_alert(message, lang, color="warning"):
+    text = tr_message(message or "Trade Republic sync failed. Please try again.", lang)
+    return dbc.Alert(text, color=color, className="tr-feedback mb-0 small")
+
+
+def _verify_btn_label(lang):
+    return t("tr.verify", lang)
+
+
+# Texts the clientside callbacks write, in both languages.
+_JS_TEXT = json.dumps({
+    lang: {key: t(f"tr.{key}", lang)
+           for key in ("sending", "verifying", "send_code",
+                       "st_syncing", "st_refreshing", "st_reconnecting")}
+    for lang in ("en", "de")
+})
+_JS_PICK = ("var T = " + _JS_TEXT + "[(lang && lang.lang ? lang.lang : lang) === 'en' ? 'en' : 'de'];")
 
 
 def _refreshed_reconnect_token(uid):
@@ -123,30 +138,20 @@ def resolve_sync_outcome(uid, silence_seconds=_SYNC_SILENCE_SECONDS):
             "error": "The sync stopped without finishing. Please try again."}
 
 
-def create_tr_connector_card():
+def create_tr_connector_card(lang="de"):
     """Create the Trade Republic connection content for modal."""
     return html.Div([
-        # Connection Status
-        html.Div([
-            html.Div(id="tr-connection-status", className="connection-status disconnected", children=[
-                html.I(className="bi bi-circle-fill status-dot me-2"),
-                html.Span("Not Connected", id="tr-status-text")
-            ]),
-        ], className="mb-3"),
-        
+        html.Div(id="tr-connection-status", className="connection-status disconnected", children=[
+            html.I(className="bi bi-circle-fill status-dot me-2"),
+            html.Span(t("tr.not_connected", lang), id="tr-status-text")
+        ]),
+
         # All views in one container
         html.Div([
             # === INITIAL VIEW (Login form) ===
             html.Div([
-                dbc.Alert([
-                    html.I(className="bi bi-shield-check me-2"),
-                    html.Strong("Secure Connection"),
-                    html.P([
-                        "Connects to Trade Republic using the official app flow. ",
-                        "You'll receive a 4-digit code in your TR app."
-                    ], className="mb-0 mt-1 small")
-                ], color="info", className="mb-3"),
-                
+                html.P(t("tr.secure_desc", lang), className="tr-intro"),
+
                 # Saved-credentials guidance. Both variants stay in the DOM
                 # permanently (only styles toggle): removing tr-reconnect-link
                 # from the layout breaks every callback that has it as an
@@ -156,142 +161,121 @@ def create_tr_connector_card():
                         html.I(className="bi bi-key me-2"),
                         html.Span(id="tr-saved-session-text"),
                         html.A(id="tr-reconnect-link", href="#", className="alert-link"),
-                    ], id="tr-reconnect-ready-alert", color="success", className="mb-3",
+                    ], id="tr-reconnect-ready-alert", color="success", className="mb-3 small",
                        style={"display": "none"}),
                     dbc.Alert([
                         html.I(className="bi bi-arrow-clockwise me-2"),
                         html.Span(id="tr-reauth-hint-text"),
-                    ], id="tr-reconnect-expired-alert", color="info", className="mb-3",
+                    ], id="tr-reconnect-expired-alert", color="info", className="mb-3 small",
                        style={"display": "none"}),
                 ], style={"display": "none"}),
-                
-                html.Label("Phone Number", className="input-label"),
+
+                html.Label(t("tr.phone", lang), htmlFor="tr-phone-input", className="auth-label"),
                 dbc.Input(
                     id="tr-phone-input",
                     type="tel",
-                    placeholder="+49 XXX XXXXXXX",
-                    className="mb-2"
+                    placeholder=t("tr.phone_ph", lang),
+                    autoComplete="tel",
+                    className="auth-input mb-3",
                 ),
-                
-                html.Label("Trade Republic PIN", className="input-label"),
+
+                html.Label(t("tr.pin", lang), htmlFor="tr-pin-input", className="auth-label"),
                 dbc.Input(
                     id="tr-pin-input",
                     type="password",
-                    placeholder="Your 4-digit TR PIN",
+                    placeholder=t("tr.pin_ph", lang),
                     maxLength=4,
-                    className="mb-3"
+                    inputMode="numeric",
+                    autoComplete="off",
+                    className="auth-input mb-3",
                 ),
-                
-                dbc.Button([
-                    html.I(className="bi bi-send me-2"),
-                    "Send Verification Code"
-                ], id="tr-start-auth-btn", color="primary", className="w-100", size="sm", n_clicks=0),
+
+                dbc.Button(t("tr.send_code", lang), id="tr-start-auth-btn", color="primary",
+                           className="auth-submit w-100", n_clicks=0),
 
                 # Live status while the code request is in flight (the WAF
                 # browser dance can take a while), fed by the progress poll.
                 html.Div(id="tr-initiate-status", className="text-center text-muted small mt-2"),
-                html.Div(id="tr-auth-feedback", className="mt-2"),
+                html.Div(id="tr-auth-feedback", className="mt-2", role="alert"),
             ], id="tr-initial-view"),
-            
+
             # === OTP VIEW (Verification code entry) ===
             html.Div([
-                html.Div([
-                    html.I(className="bi bi-phone-vibrate display-5 text-primary"),
-                ], className="text-center mb-2"),
-                
-                html.P([
-                    "Enter the 4-digit code from your Trade Republic app."
-                ], className="text-center text-muted small"),
-                
+                html.P(t("tr.otp_instruction", lang), className="tr-intro"),
+
+                html.Label(t("tr.code", lang), htmlFor="tr-otp-input", className="auth-label"),
                 dbc.Input(
                     id="tr-otp-input",
                     type="text",
                     placeholder="0000",
                     maxLength=4,
-                    className="text-center mb-3",
-                    style={"fontSize": "1.5rem", "letterSpacing": "0.5rem", "height": "50px"}
+                    inputMode="numeric",
+                    autoComplete="one-time-code",
+                    className="auth-input tr-otp mb-3",
                 ),
-                
+
+                dbc.Button(_verify_btn_label(lang), id="tr-verify-otp-btn", color="primary",
+                           className="auth-submit w-100", n_clicks=0),
+
                 dbc.Button([
-                    html.I(className="bi bi-check-circle me-2", id="tr-verify-icon"),
-                    html.Span("Verify & Connect", id="tr-verify-text")
-                ], id="tr-verify-otp-btn", color="success", className="w-100 mb-2", size="sm", n_clicks=0),
-                
-                dbc.Button([
-                    html.I(className="bi bi-arrow-left me-2"),
-                    "Back"
-                ], id="tr-back-btn", color="link", className="w-100", size="sm", n_clicks=0),
-                
-                html.Div(id="tr-otp-feedback", className="mt-2"),
+                    html.I(className="bi bi-arrow-left me-1"),
+                    t("tr.back", lang),
+                ], id="tr-back-btn", color="link", className="auth-link w-100 mt-2", n_clicks=0),
+
+                html.Div(id="tr-otp-feedback", className="mt-2", role="alert"),
             ], id="tr-otp-view", style={"display": "none"}),
-            
+
             # === SYNCING VIEW (Data fetch in progress) ===
             html.Div([
-                html.Div([
-                    html.Div(className="sync-spinner-large"),
-                ], className="text-center mb-3"),
-                
-                html.H5("Syncing Portfolio Data", className="text-center text-primary fw-medium mb-2"),
-                
-                html.P([
-                    "Fetching your positions, transactions, and price history..."
-                ], className="text-center text-muted small mb-3"),
-                
+                html.H5(t("tr.syncing", lang), className="tr-sync-title"),
+                html.P(t("tr.syncing_desc", lang), className="tr-intro"),
+
                 # Live progress, polled from the server while the fetch runs.
                 dbc.Progress(
                     id="tr-sync-progress-bar",
                     value=0, label="", striped=True, animated=True,
                     className="mb-2", style={"height": "20px"},
                 ),
-                html.Div("Starting…", id="tr-sync-current-step",
-                         className="text-center small fw-medium mb-1"),
-                html.Div("", id="tr-sync-elapsed",
-                         className="text-center text-muted small mb-0"),
+                html.Div(t("tr.starting", lang), id="tr-sync-current-step",
+                         className="small fw-medium mb-1"),
+                html.Div("", id="tr-sync-elapsed", className="text-muted small mb-0"),
 
-                html.P([
-                    html.I(className="bi bi-info-circle me-1"),
-                    "This may take 30-60 seconds for large portfolios."
-                ], className="text-center text-muted small mt-3 mb-0"),
+                html.P(t("tr.large_portfolio", lang), className="text-muted small mt-3 mb-0"),
 
                 # Polls fetch progress; enabled on sync start, disabled when done.
                 dcc.Interval(id="tr-sync-progress-interval", interval=800, disabled=True),
             ], id="tr-syncing-view", style={"display": "none"}),
-            
+
             # === CONNECTED VIEW ===
             html.Div([
-                html.Div([
-                    html.I(className="bi bi-patch-check-fill display-5 text-success"),
-                ], className="text-center mb-2"),
-                
-                html.P("Connected to Trade Republic!", className="text-center text-success fw-medium"),
-                
                 html.Div(id="tr-portfolio-summary", className="mb-3"),
-                
+
                 dbc.Row([
                     dbc.Col([
                         dbc.Button([
                             html.I(className="bi bi-arrow-repeat me-1"),
-                            "Refresh"
-                        ], id="tr-refresh-btn", color="outline-primary", className="w-100", size="sm", n_clicks=0),
+                            t("tr.refresh", lang),
+                        ], id="tr-refresh-btn", color="primary", outline=True, className="w-100", size="sm", n_clicks=0),
                     ], width=6),
                     dbc.Col([
                         dbc.Button([
                             html.I(className="bi bi-box-arrow-right me-1"),
-                            "Disconnect"
-                        ], id="tr-disconnect-btn", color="outline-danger", className="w-100", size="sm", n_clicks=0),
+                            t("tr.disconnect", lang),
+                        ], id="tr-disconnect-btn", color="danger", outline=True, className="w-100", size="sm", n_clicks=0),
                     ], width=6),
                 ]),
-                
+
                 html.Div(id="tr-connected-feedback", className="small mt-2 text-center"),
             ], id="tr-connected-view", style={"display": "none"}),
         ], id="tr-auth-content"),
-        
+
         # Hidden stores
         dcc.Store(id="tr-auth-step", data="initial"),
         dcc.Store(id="tr-session-data", storage_type="session"),
         dcc.Store(id="tr-check-creds-trigger", data=0),
+        dcc.Store(id="tr-enter-sink"),
         dcc.Interval(id="tr-auto-reconnect-interval", interval=500, max_intervals=1),  # Auto-reconnect on load
-        
+
     ], className="tr-connector-content")
 
 
@@ -339,7 +323,8 @@ def register_tr_callbacks(app):
     # state in sync lets the server callback reliably restore the form on errors.
     app.clientside_callback(
         """
-        function(n_clicks, otp) {
+        function(n_clicks, otp, lang) {
+            """ + _JS_PICK + """
             if (!n_clicks || !otp || otp.length !== 4) {
                 return Array(6).fill(window.dash_clientside.no_update);
             }
@@ -347,9 +332,9 @@ def register_tr_callbacks(app):
                 {"display": "none"},
                 {"display": "block"},
                 "connection-status syncing",
-                "Syncing data...",
+                T.st_syncing,
                 true,
-                "Verifying..."
+                T.verifying
             ];
         }
         """,
@@ -360,7 +345,7 @@ def register_tr_callbacks(app):
          Output('tr-verify-otp-btn', 'disabled', allow_duplicate=True),
          Output('tr-verify-otp-btn', 'children', allow_duplicate=True)],
         Input('tr-verify-otp-btn', 'n_clicks'),
-        State('tr-otp-input', 'value'),
+        [State('tr-otp-input', 'value'), State('lang-store', 'data')],
         prevent_initial_call=True
     )
 
@@ -371,7 +356,8 @@ def register_tr_callbacks(app):
     # collide with the server callback's and the renderer rejects the app.
     app.clientside_callback(
         """
-        function(n_clicks) {
+        function(n_clicks, lang) {
+            """ + _JS_PICK + """
             if (n_clicks) {
                 var hide = document.getElementById('tr-initial-view');
                 if (hide) { hide.style.display = 'none'; }
@@ -380,19 +366,21 @@ def register_tr_callbacks(app):
                 var st = document.getElementById('tr-connection-status');
                 if (st) { st.className = 'connection-status syncing'; }
                 var tx = document.getElementById('tr-status-text');
-                if (tx) { tx.innerText = 'Reconnecting...'; }
+                if (tx) { tx.innerText = T.st_reconnecting; }
             }
             return window.dash_clientside.no_update;
         }
         """,
         Output('tr-reconnect-link', 'data-loading'),  # dummy output
         Input('tr-reconnect-link', 'n_clicks'),
+        State('lang-store', 'data'),
         prevent_initial_call=True
     )
 
     app.clientside_callback(
         """
-        function(n_clicks) {
+        function(n_clicks, lang) {
+            """ + _JS_PICK + """
             if (!n_clicks) {
                 return Array(4).fill(window.dash_clientside.no_update);
             }
@@ -400,7 +388,7 @@ def register_tr_callbacks(app):
                 {"display": "none"},
                 {"display": "block"},
                 "connection-status syncing",
-                "Refreshing data..."
+                T.st_refreshing
             ];
         }
         """,
@@ -409,20 +397,22 @@ def register_tr_callbacks(app):
          Output('tr-connection-status', 'className', allow_duplicate=True),
          Output('tr-status-text', 'children', allow_duplicate=True)],
         Input('tr-refresh-btn', 'n_clicks'),
+        State('lang-store', 'data'),
         prevent_initial_call=True
     )
-    # "Send Verification Code": immediately show a spinner and disable the button
+    # "Request code": immediately show a spinner and disable the button
     # on click so it can't be clicked again while the OTP request is in flight.
     # This callback only mutates its own button while the request is in flight;
     # returning component children here is unreliable and gets dropped.
     app.clientside_callback(
         """
-        function(n_clicks) {
+        function(n_clicks, lang) {
+            """ + _JS_PICK + """
             if (n_clicks > 0) {
                 var btn = document.getElementById('tr-start-auth-btn');
                 if (btn) {
                     btn.disabled = true;
-                    btn.innerHTML = '<i class="bi bi-arrow-repeat spin me-2"></i>Sending code...';
+                    btn.innerHTML = '<i class="bi bi-arrow-repeat spin me-2"></i>' + T.sending;
                 }
             }
             return window.dash_clientside.no_update;
@@ -430,6 +420,7 @@ def register_tr_callbacks(app):
         """,
         Output('tr-start-auth-btn', 'data-loading'),  # dummy output
         Input('tr-start-auth-btn', 'n_clicks'),
+        State('lang-store', 'data'),
         prevent_initial_call=True,
     )
 
@@ -437,11 +428,12 @@ def register_tr_callbacks(app):
     # server reports an error (feedback changes). Either resets it to its default.
     app.clientside_callback(
         """
-        function(step, feedback) {
+        function(step, feedback, lang) {
+            """ + _JS_PICK + """
             var btn = document.getElementById('tr-start-auth-btn');
             if (btn) {
                 btn.disabled = false;
-                btn.innerHTML = '<i class="bi bi-send me-2"></i>Send Verification Code';
+                btn.textContent = T.send_code;
             }
             var status = document.getElementById('tr-initiate-status');
             if (status) { status.innerText = ''; }
@@ -450,6 +442,27 @@ def register_tr_callbacks(app):
         """,
         Output('tr-start-auth-btn', 'data-reset'),  # dummy output
         [Input('tr-auth-step', 'data'), Input('tr-auth-feedback', 'children')],
+        State('lang-store', 'data'),
+        prevent_initial_call=True,
+    )
+
+    # Enter in the PIN or code field presses the button below it. A disabled
+    # button ignores the click, so a request in flight is not sent twice.
+    app.clientside_callback(
+        """
+        function(pin_enter, otp_enter) {
+            var trig = window.dash_clientside.callback_context.triggered;
+            if (trig.length && trig[0].value) {
+                var id = trig[0].prop_id.indexOf('tr-otp-input') === 0
+                    ? 'tr-verify-otp-btn' : 'tr-start-auth-btn';
+                var btn = document.getElementById(id);
+                if (btn) btn.click();
+            }
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output('tr-enter-sink', 'data'),
+        [Input('tr-pin-input', 'n_submit'), Input('tr-otp-input', 'n_submit')],
         prevent_initial_call=True,
     )
 
@@ -496,10 +509,11 @@ def register_tr_callbacks(app):
          Output('tr-sync-elapsed', 'children'),
          Output('tr-initiate-status', 'children')],
         Input('tr-sync-progress-interval', 'n_intervals'),
-        State('current-user-store', 'data'),
+        [State('current-user-store', 'data'), State('lang-store', 'data')],
         prevent_initial_call=True,
     )
-    def update_sync_progress(_n, current_user):
+    def update_sync_progress(_n, current_user, lang_data):
+        lang = get_lang(lang_data)
         uid = auth.current_uid(current_user)
         if not uid:
             raise PreventUpdate
@@ -509,18 +523,18 @@ def register_tr_callbacks(app):
             # Fetch hasn't written progress yet (e.g. still completing login).
             return no_update, no_update, no_update, no_update, no_update
         pct = max(0, min(100, int(prog.get('pct', 0))))
-        stage = prog.get('stage', '')
-        detail = prog.get('detail', '')
+        stage = tr_message(prog.get('stage', ''), lang)
+        detail = tr_message(prog.get('detail', ''), lang)
         ago = max(0, int(datetime.now().timestamp() - float(prog.get('ts', 0))))
         step_line = stage + (f": {detail}" if detail else "")
         # No warning sign on it: a stage that takes a while is normal, and a
         # triangle makes a working sync look like a broken one.
         if ago >= 12:
-            elapsed_line = f"Still working… no update for {ago}s"
+            elapsed_line = t("tr.still_working", lang).format(s=ago)
         else:
-            elapsed_line = f"Last update {ago}s ago"
-        # The same step line also feeds the status under "Send Verification
-        # Code", so the long WAF/browser phase is never a silent minute.
+            elapsed_line = t("tr.last_update", lang).format(s=ago)
+        # The same step line also feeds the status under "Request
+        # code", so the long WAF/browser phase is never a silent minute.
         return pct, f"{pct}%", step_line, elapsed_line, step_line
 
     # ── Background sync delivery ─────────────────────────────────────────
@@ -582,7 +596,7 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "none"}, {"display": "none"}, {"display": "none"}, {"display": "block"},
                     "connected", "", "",
-                    "connection-status connected", "Connected",
+                    "connection-status connected", t("tr.st_connected", lang),
                     lean,
                     create_portfolio_summary(portfolio_data, lang),
                     lean,
@@ -599,17 +613,17 @@ def register_tr_callbacks(app):
             # connected session.
             return (
                 {"display": "none"}, {"display": "none"}, {"display": "none"}, {"display": "block"},
-                "connected", "", _tr_error_alert(marker.get("error")),
-                "connection-status disconnected", "Sync failed",
+                "connected", "", _tr_error_alert(marker.get("error"), lang),
+                "connection-status disconnected", t("tr.st_failed", lang),
                 no_update, no_update, no_update, no_update, no_update,
             )
 
         return (
             {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
             "initial",
-            _tr_error_alert(marker.get("error")),
+            _tr_error_alert(marker.get("error"), lang),
             "",
-            "connection-status disconnected", "Sync failed",
+            "connection-status disconnected", t("tr.st_failed", lang),
             no_update, no_update, no_update, no_update, no_update,
         )
 
@@ -726,7 +740,7 @@ def register_tr_callbacks(app):
                 "syncing",
                 "",
                 "connection-status syncing",
-                "Syncing data...",
+                t("tr.st_syncing", lang),
                 no_update,
                 no_update
             )
@@ -741,9 +755,9 @@ def register_tr_callbacks(app):
                 {"display": "none"},  # hide syncing
                 {"display": "none"},
                 "initial",
-                dbc.Alert(error_msg, color="warning", className="mb-0 small"),
+                _tr_error_alert(error_msg, lang),
                 "connection-status disconnected",
-                "Not Connected",
+                t("tr.not_connected", lang),
                 no_update,
                 no_update
             )
@@ -781,12 +795,16 @@ def register_tr_callbacks(app):
     def handle_auth_flow(start_clicks, verify_clicks, back_clicks, disconnect_clicks, refresh_clicks,
                          phone, pin, otp, current_step, existing_encrypted_creds, current_user, lang_data):
         triggered = ctx.triggered_id
+        # Mounting the page fires this once with nothing pressed. Answering
+        # that greeted everyone with "please sign in" before they did a thing.
+        if not any((start_clicks, verify_clicks, back_clicks, disconnect_clicks, refresh_clicks)):
+            raise PreventUpdate
         lang = get_lang(lang_data)
         uid = auth.current_uid(current_user)
         
         # Default button state (reset to normal)
         btn_disabled = False
-        btn_children = [html.I(className="bi bi-check-circle me-2"), "Verify & Connect"]
+        btn_children = _verify_btn_label(lang)
         
         # Handle disconnect
         if triggered == 'tr-disconnect-btn':
@@ -796,7 +814,7 @@ def register_tr_callbacks(app):
             return (
                 {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                 "initial", "", "",
-                "connection-status disconnected", "Not Connected",
+                "connection-status disconnected", t("tr.not_connected", lang),
                 "", no_update, None,  # Clear encrypted creds on disconnect
                 no_update,  # Keep cached portfolio data
                 btn_disabled, btn_children,
@@ -808,7 +826,7 @@ def register_tr_callbacks(app):
             return (
                 {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                 "initial", "", "",
-                "connection-status disconnected", "Not Connected",
+                "connection-status disconnected", t("tr.not_connected", lang),
                 no_update, no_update, no_update,
                 no_update,
                 btn_disabled, btn_children,
@@ -823,7 +841,7 @@ def register_tr_callbacks(app):
             return (
                 {"display": "none"}, {"display": "none"}, {"display": "block"}, {"display": "none"},
                 "syncing", "", "",
-                "connection-status syncing", "Refreshing data...",
+                "connection-status syncing", t("tr.st_refreshing", lang),
                 no_update,
                 no_update,
                 no_update,  # Keep existing creds
@@ -838,9 +856,9 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                     "initial",
-                    dbc.Alert("Please sign in before connecting Trade Republic.", color="warning", className="mb-0 small"),
+                    _tr_error_alert(t("tr.need_login", lang), lang, "warning"),
                     "",
-                    "connection-status disconnected", "Not Connected",
+                    "connection-status disconnected", t("tr.not_connected", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,
@@ -850,9 +868,9 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                     "initial", 
-                    dbc.Alert("Please enter your phone number", color="danger", className="mb-0 small"),
+                    _tr_error_alert(t("tr.need_phone", lang), lang, "danger"),
                     "",
-                    "connection-status disconnected", "Not Connected",
+                    "connection-status disconnected", t("tr.not_connected", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,
@@ -863,9 +881,9 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                     "initial",
-                    dbc.Alert("Please enter your 4-digit TR PIN", color="danger", className="mb-0 small"),
+                    _tr_error_alert(t("tr.need_pin", lang), lang, "danger"),
                     "",
-                    "connection-status disconnected", "Not Connected",
+                    "connection-status disconnected", t("tr.not_connected", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,
@@ -879,7 +897,7 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "none"}, {"display": "block"}, {"display": "none"}, {"display": "none"},
                     "otp", "", "",
-                    "connection-status connecting", "Enter code from TR app",
+                    "connection-status connecting", t("tr.st_code", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,
@@ -889,9 +907,9 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                     "initial",
-                    dbc.Alert(result.get("error", "Login failed"), color="danger", className="mb-0 small"),
+                    _tr_error_alert(result.get("error", "Login failed"), lang, "danger"),
                     "",
-                    "connection-status disconnected", "Not Connected",
+                    "connection-status disconnected", t("tr.not_connected", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,
@@ -906,8 +924,8 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "none"}, {"display": "block"}, {"display": "none"}, {"display": "none"},
                     "otp", "",
-                    dbc.Alert("Please enter the 4-digit code", color="danger", className="mb-0 small"),
-                    "connection-status connecting", "Enter code from TR app",
+                    _tr_error_alert(t("tr.need_code", lang), lang, "danger"),
+                    "connection-status connecting", t("tr.st_code", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,
@@ -925,7 +943,7 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "none"}, {"display": "none"}, {"display": "block"}, {"display": "none"},
                     "syncing", "", "",
-                    "connection-status syncing", "Syncing data...",
+                    "connection-status syncing", t("tr.st_syncing", lang),
                     no_update, no_update,
                     encrypted_creds,  # Store encrypted creds in browser
                     no_update,
@@ -936,8 +954,8 @@ def register_tr_callbacks(app):
                 return (
                     {"display": "none"}, {"display": "block"}, {"display": "none"}, {"display": "none"},
                     "otp", "",
-                    dbc.Alert(result.get("error", "Verification failed"), color="danger", className="mb-0 small"),
-                    "connection-status connecting", "Enter code from TR app",
+                    _tr_error_alert(result.get("error", "Verification failed"), lang, "danger"),
+                    "connection-status connecting", t("tr.st_code", lang),
                     no_update, no_update, no_update,
                     no_update,
                     btn_disabled, btn_children,

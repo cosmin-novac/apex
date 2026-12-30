@@ -168,7 +168,7 @@ body {
     display: flex;
     justify-content: center;
     gap: 12px;
-    margin-bottom: 16px;
+    margin: 14px 0 12px;
     font-size: 0.74rem;
 }
 
@@ -865,8 +865,8 @@ textarea::placeholder {
 
     /* Demo banner text */
     .portfolio-analysis-page #demo-banner {
-        font-size: 0.78rem;
-        padding: 6px 10px;
+        font-size: 0.8rem;
+        padding: 9px 12px;
     }
 
     /* Page headers: tighter on phones */
@@ -1171,11 +1171,12 @@ textarea::placeholder {
 
 /* ===== Compact Form Styles - shadcn inspired ===== */
 .input-label {
-    font-size: 0.6875rem !important;
+    /* No capitals: "KAPITALERTRAGSTEUER" broke in the middle of the word. */
+    font-size: 0.75rem !important;
     font-weight: 500 !important;
-    color: #6b7280 !important;
-    text-transform: uppercase !important;
-    letter-spacing: 0.05em !important;
+    color: var(--text-secondary) !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
     margin: 0 0 4px 0 !important;
 }
 
@@ -1272,9 +1273,11 @@ input.compact-input {
 }
 
 /* Header */
-/* One line: the title truncates before anything wraps. */
+/* One line where the title has room. In a narrow card the buttons move below
+   it; before, the title was cut down to its first letter. */
 .rules-header {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
@@ -1285,7 +1288,7 @@ input.compact-input {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex: 1 1 auto;
+    flex: 1 1 150px;
     min-width: 0;
     color: var(--text-primary);
     font-size: 1.05rem;
@@ -2389,9 +2392,16 @@ hr {
     font-variant-numeric: tabular-nums;
 }
 
+/* Sized to the tile, so "Gesamtrendite" stays one word on one line. */
 .portfolio-analysis-page .portfolio-top-summary .metric-label {
-    font-size: 0.6875rem;
-    letter-spacing: 0.06em;
+    font-size: clamp(0.6rem, 13cqw, 0.78rem);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+}
+#portfolio-total-change {
+    font-size: 1rem !important;
+    white-space: nowrap;
 }
 
 .portfolio-analysis-page .portfolio-top-summary .metric-subtitle {
@@ -3463,7 +3473,7 @@ hr {
     user-select: none;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
     align-items: center;
     width: 100%;
 }
@@ -3486,6 +3496,10 @@ hr {
     font-weight: 600;
     color: var(--text-primary);
     margin-bottom: 4px;
+    /* Room for two lines in every card, so icons and prices line up. */
+    min-height: 3em;
+    display: flex;
+    align-items: center;
 }
 .preset-price {
     font-size: 1.05rem;
@@ -4197,11 +4211,6 @@ button.btn::-moz-focus-inner {
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-}
-/* Long German labels ("Besteuerungsmethode") fit the half column without a
-   dangling wrapped letter. */
-.ps-pair .input-label {
-    letter-spacing: 0.02em !important;
 }
 
 /* Rule writing guide: prose first, raw reference last and visibly quieter. */
@@ -5269,17 +5278,21 @@ body.theme-night {
 .br-fields {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px 12px;
+    gap: 10px 12px;
+}
+/* Bottom-aligned, so both inputs of a row sit level when one label is longer. */
+.br-field {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
 }
 .br-field .input-label {
     display: block;
-    font-size: 0.74rem;
     line-height: 1.3;
-    min-height: 2.6em;
     margin-bottom: 3px;
 }
+#br-breakdown:not(:empty) { padding: 16px 18px; }
 .br-years { margin-bottom: 10px; }
-.br-years .input-label { min-height: 0; }
 
 .br-kpis {
     display: grid;
@@ -5347,6 +5360,243 @@ body.theme-night {
 }
 @media (max-width: 575px) {
     .br-fields { grid-template-columns: 1fr; }
-    .br-field .input-label { min-height: 0; }
     .br-kpis { grid-template-columns: 1fr; }
+}
+
+
+/* ============================================================
+   Signing in: the Apex account window, the Trade Republic
+   window and the button in the sidebar
+   ============================================================ */
+.sidebar-login-btn,
+.sidebar-login-btn:focus {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #fff;
+    font-size: 0.88rem;
+    padding: 9px 12px;
+    text-decoration: none;
+}
+.sidebar-login-btn:hover {
+    background: #fff;
+    color: var(--ink-color);
+}
+
+.modal-dialog.auth-modal { max-width: 400px; }
+.modal-dialog.tr-modal { max-width: 440px; }
+.auth-modal .modal-content,
+.tr-modal .modal-content {
+    background: var(--card-bg);
+    color: var(--text-primary);
+}
+.auth-modal .modal-header {
+    border-bottom: none;
+    padding: 24px 28px 0;
+}
+.auth-modal .modal-title { font-size: 1.35rem; }
+.auth-modal .modal-body { padding: 6px 28px 26px; }
+.tr-modal .modal-header { padding: 16px 24px; }
+.tr-modal .modal-body { padding: 20px 24px 24px; }
+
+.auth-subtitle,
+.tr-intro {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    margin-bottom: 20px;
+}
+.auth-field { margin-bottom: 16px; }
+
+/* Written as in a sentence; the global label style is small capitals. */
+label.auth-label {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    text-transform: none;
+    letter-spacing: 0;
+    margin-bottom: 6px !important;
+}
+/* 16px, because an iPhone zooms into any field with smaller text. */
+input.form-control.auth-input {
+    height: 44px !important;
+    font-size: 1rem !important;
+    padding: 8px 12px !important;
+    border-color: var(--input-border) !important;
+    border-radius: var(--radius-md) !important;
+    background-color: var(--input-bg) !important;
+    color: var(--text-primary);
+}
+input.form-control.auth-input:focus {
+    border-color: var(--primary-color) !important;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2) !important;
+}
+.auth-field-password { position: relative; }
+input.form-control#auth-password { padding-right: 46px !important; }
+.auth-show-btn {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 42px;
+    height: 42px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-secondary);
+    font-size: 1.05rem;
+}
+.auth-show-btn:hover { color: var(--text-primary); }
+.auth-show-btn:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -3px;
+}
+
+.auth-stay { margin-bottom: 18px !important; }
+.auth-stay .form-check-label { color: var(--text-primary) !important; }
+
+.auth-error {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: var(--radius-md);
+    color: #991b1b;
+    font-size: 0.875rem;
+    padding: 9px 12px;
+    margin-bottom: 14px;
+}
+.auth-error:empty { display: none; }
+
+.auth-submit {
+    min-height: 44px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    background: var(--primary-hover);
+}
+.auth-submit.is-busy { opacity: 0.6; pointer-events: none; }
+
+.auth-note {
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    margin: 14px 0 0;
+}
+.auth-switch {
+    border-top: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    margin-top: 18px;
+    padding-top: 16px;
+    text-align: center;
+}
+.auth-link,
+.auth-link:hover {
+    color: var(--primary-hover);
+    font-size: 0.875rem;
+    font-weight: 600;
+    padding: 4px 6px;
+    text-decoration: none;
+}
+.auth-link:hover { text-decoration: underline; }
+body.theme-night .auth-link { color: #a5b4fc; }
+body.theme-night .auth-modal .btn-close { filter: invert(1); }
+body.theme-night .auth-error {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+}
+
+/* Not being connected yet is where everyone starts, so it is not red. */
+.tr-modal .connection-status {
+    display: inline-flex;
+    font-size: 0.8rem;
+    padding: 4px 11px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+}
+.tr-modal .connection-status.disconnected {
+    background: rgba(100, 116, 139, 0.14);
+    color: var(--text-secondary);
+}
+.tr-modal .connection-status.disconnected .status-dot { color: #94a3b8; }
+.tr-modal .connection-status.connecting { color: #92400e; }
+.tr-modal .connection-status.connected { color: #166534; }
+body.theme-night .tr-modal .connection-status.connecting { color: #fcd34d; }
+body.theme-night .tr-modal .connection-status.connected { color: #6ee7b7; }
+.tr-modal #tr-auth-content { min-height: 0; }
+.tr-modal .alert { text-align: left; }
+.tr-sync-title { font-size: 1.05rem; font-weight: 600; margin-bottom: 4px; }
+input.form-control.auth-input.tr-otp {
+    height: 56px !important;
+    font-size: 1.6rem !important;
+    letter-spacing: 0.5rem;
+    text-align: center;
+}
+
+/* The sample data notice */
+#demo-banner {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    border-radius: var(--radius-md);
+    color: #713f12;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    padding: 10px 16px;
+    margin-bottom: 10px;
+}
+#demo-login-link { color: inherit; font-weight: 600; text-decoration: underline; }
+#demo-banner-local-note { font-size: 0.8rem; opacity: 0.85; margin-top: 2px; }
+body.theme-night #demo-banner {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.4);
+    color: #fde68a;
+}
+
+/* Night mode: headings that sit on the dark page, and tables that keep their
+   light background, were unreadable. */
+body.theme-night .ml-page h1,
+body.theme-night .lp-page {
+    --ml-ink: #e5e7eb;
+    --lp-ink: #e5e7eb;
+    --lp-body: #cbd5e1;
+    --lp-muted: #94a3b8;
+    color: #e5e7eb;
+}
+body.theme-night .ml-page .ml-intro { color: #cbd5e1; }
+body.theme-night .dash-table-container .dash-spreadsheet td.dash-cell { color: #1e293b !important; }
+body.theme-night .lp-page { --lp-rule: #334155; --lp-paper: #1e293b; --lp-accent: #93c5fd; }
+body.theme-night .lp-btn-primary,
+body.theme-night .lp-btn-primary:hover { color: #161a1f; }
+/* The feature cards stay light, so their text stays dark. */
+body.theme-night .lp-card {
+    --lp-ink: #161a1f;
+    --lp-body: #3d454f;
+    --lp-muted: #6b7480;
+    --lp-rule: #e4e1da;
+    --lp-accent: #1d4ed8;
+}
+
+/* On a phone both login windows take the whole page and cannot be zoomed.
+   Fields already have 16px text, so an iPhone does not zoom into them.
+   touch-action stops the pinch; assets/login_viewport.js undoes a zoom that
+   was there before the window opened. */
+@media (max-width: 767.98px) {
+    .auth-modal,
+    .auth-modal *,
+    .tr-modal,
+    .tr-modal * { touch-action: pan-y; }
+
+    .modal-dialog.auth-modal,
+    .modal-dialog.tr-modal {
+        max-width: none;
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+        align-items: stretch;
+    }
+    .auth-modal .modal-content,
+    .tr-modal .modal-content {
+        min-height: 100vh;
+        min-height: 100dvh;
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .tr-modal .modal-header { border-radius: 0; }
 }
