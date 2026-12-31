@@ -2488,19 +2488,30 @@ def register_callbacks(app):
             # Privacy mode blurs the absolute amounts (quantity, € value,
             # € profit, € dividends). Per-unit buy price and the percentage
             # columns stay readable so the table remains scannable.
+            # On a phone the row becomes a small block (assets/style_mobile.css).
+            # The sec-c-* classes give each figure its place in it, and
+            # data-label names the ones whose column heading is out of sight.
+            def label(key):
+                return {"data-label": t(key, lang)}
+
+            dividends = r.get("dividends") or 0
             cells = [
                 html.Td(html.Div([logo_el, html.Span(name, className="sec-name-text")],
-                                  className="sec-name-cell")),
-                html.Td(r.get("type", ""), className="sec-type"),
-                html.Td(cu.fmt_num(r['qty'], lang, 4) if r.get("qty") else "-", className="text-end sensitive"),
-                html.Td(_fmt_eur(r.get("avg_buy"), lang), className="text-end"),
-                html.Td(_fmt_eur(r.get("value"), lang), className="text-end sensitive"),
-                html.Td(_fmt_eur(profit, lang), className="text-end sensitive", style={"color": pnl_color}),
-                html.Td(_fmt_pct(profit_pct, lang), className="text-end", style={"color": pnl_color}),
-                html.Td(_fmt_eur(r.get("dividends"), lang) if r.get("dividends") else "-",
-                         className="text-end sensitive" if r.get("dividends") else "text-end",
-                         style={"color": "#10b981"} if r.get("dividends", 0) > 0 else {}),
-                html.Td(_fmt_pct(r.get("allocation"), lang, 1), className="text-end"),
+                                  className="sec-name-cell"), className="sec-c-name"),
+                html.Td(r.get("type", ""), className="sec-type sec-c-type"),
+                html.Td(cu.fmt_num(r['qty'], lang, 4) if r.get("qty") else "-",
+                        className="text-end sensitive sec-c-qty"),
+                html.Td(_fmt_eur(r.get("avg_buy"), lang), className="text-end sec-c-avg"),
+                html.Td(_fmt_eur(r.get("value"), lang), className="text-end sensitive sec-c-value"),
+                html.Td(_fmt_eur(profit, lang), className="text-end sensitive sec-c-profit",
+                        style={"color": pnl_color}),
+                html.Td(_fmt_pct(profit_pct, lang), className="text-end sec-c-pct",
+                        style={"color": pnl_color}),
+                html.Td(_fmt_eur(dividends, lang) if dividends else "-",
+                        className="text-end sec-c-div " + ("sensitive" if dividends else "is-empty"),
+                        style={"color": "#10b981"} if dividends > 0 else {}, **label("pa.div")),
+                html.Td(_fmt_pct(r.get("allocation"), lang, 1), className="text-end sec-c-alloc",
+                        **label("pa.alloc")),
                 html.Td(
                     html.Button(
                         html.I(className="bi bi-clock-history"),
@@ -2509,7 +2520,7 @@ def register_callbacks(app):
                         title=t("pa.trade_history", lang),
                         **{"aria-label": t("pa.trade_history", lang)},
                     ) if isin else "",
-                    className="text-end",
+                    className="text-end sec-c-more",
                 ),
             ]
             body_rows.append(html.Tr(cells, className="sec-row"))

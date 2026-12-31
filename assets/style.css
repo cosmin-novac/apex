@@ -5549,30 +5549,6 @@ body.theme-night #demo-banner {
     color: #fde68a;
 }
 
-/* Night mode: headings that sit on the dark page, and tables that keep their
-   light background, were unreadable. */
-body.theme-night .ml-page h1,
-body.theme-night .lp-page {
-    --ml-ink: #e5e7eb;
-    --lp-ink: #e5e7eb;
-    --lp-body: #cbd5e1;
-    --lp-muted: #94a3b8;
-    color: #e5e7eb;
-}
-body.theme-night .ml-page .ml-intro { color: #cbd5e1; }
-body.theme-night .dash-table-container .dash-spreadsheet td.dash-cell { color: #1e293b !important; }
-body.theme-night .lp-page { --lp-rule: #334155; --lp-paper: #1e293b; --lp-accent: #93c5fd; }
-body.theme-night .lp-btn-primary,
-body.theme-night .lp-btn-primary:hover { color: #161a1f; }
-/* The feature cards stay light, so their text stays dark. */
-body.theme-night .lp-card {
-    --lp-ink: #161a1f;
-    --lp-body: #3d454f;
-    --lp-muted: #6b7480;
-    --lp-rule: #e4e1da;
-    --lp-accent: #1d4ed8;
-}
-
 /* On a phone both login windows take the whole page and cannot be zoomed.
    Fields already have 16px text, so an iPhone does not zoom into them.
    touch-action stops the pinch; assets/login_viewport.js undoes a zoom that

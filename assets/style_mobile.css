@@ -1,0 +1,375 @@
+/* Phones, up to 768 px.
+ *
+ * Loaded after style.css, so a rule here wins over a desktop rule with the
+ * same selector. In style.css many phone rules sit above the desktop rules
+ * they were meant to replace and never took effect.
+ */
+
+/* A finger cannot hover, so nothing may appear only on hover. */
+@media (hover: none) {
+    .cond-code-toggle { opacity: 0.8; }
+    .cond-remove { opacity: 0.6; padding: 0 6px; font-size: 0.8rem; }
+}
+
+@media (max-width: 768px) {
+    /* A swipe to the right opens the menu (mobile_menu.js); without this,
+       Android takes it as "back". */
+    html, body { overscroll-behavior-x: none; }
+
+    /* The visible height, so the login at the end of the menu is not covered
+       by the browser's own bar. */
+    .sidebar-col { height: 100dvh; }
+    .sidebar { min-height: 100dvh; padding-top: 18px; padding-bottom: 18px; }
+    .sidebar-tagline { margin-bottom: 0; }
+    .sidebar-brand { margin-bottom: 16px; }
+
+    /* ── Page frame ── */
+    .portfolio-analysis-page,
+    .real-cost-page,
+    .comparison-page,
+    .legal-page,
+    .ml-page { padding: 0 0 24px; }
+    .page-header { margin-bottom: 12px; padding-bottom: 10px; }
+    .page-title { font-size: 1.15rem; }
+    .page-subtitle,
+    .page-header p { font-size: 0.82rem; line-height: 1.45; margin-bottom: 0; }
+    .main-content hr {
+        background-color: var(--border-color);
+        opacity: 1;
+        margin: 12px 0 !important;
+    }
+
+    /* ── Fields ──
+       16px, because an iPhone zooms into any field with smaller text and the
+       page stays zoomed. One height for all, so neighbours line up. */
+    .main-content .form-control:not(textarea),
+    .main-content .input-group > .form-control,
+    .main-content .input-group-sm > .form-control,
+    .main-content .compact-input,
+    .main-content .compact-date .DateInput_input,
+    .modal .form-control:not(textarea):not(.auth-input) {
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 6px 10px !important;
+        font-size: 1rem !important;
+    }
+    .main-content .input-group { height: auto; }
+    .main-content .input-group > .input-group-text,
+    .main-content .input-group-sm > .input-group-text {
+        height: 40px !important;
+        padding: 0 9px !important;
+    }
+    .main-content textarea.ghost-input,
+    .main-content textarea.cond-code { font-size: 1rem !important; }
+    .main-content .dash-dropdown .Select-control {
+        height: 40px !important;
+        min-height: 40px !important;
+    }
+    .main-content .dash-dropdown .Select-placeholder,
+    .main-content .dash-dropdown .Select--single > .Select-control .Select-value {
+        line-height: 38px !important;
+        padding: 0 24px 0 10px !important;
+    }
+    .main-content .dash-dropdown .Select-input,
+    .main-content .dash-dropdown .Select-input > input { height: 38px !important; font-size: 1rem; }
+    .main-content .compact-date .SingleDatePickerInput,
+    .main-content .compact-date .DateInput { border: none; background: none; }
+
+    /* ── Portfolio analysis: bar with the filters ── */
+    .sticky-header {
+        flex-wrap: wrap;
+        padding: 8px;
+        margin-bottom: 10px;
+    }
+    .sticky-header .header-left { display: none; }
+    .sticky-header .header-right { flex: 1 1 100%; gap: 6px; }
+    .sticky-header .header-dropdown-btn { padding: 8px 12px; font-size: 0.8rem; }
+    .sticky-header .pa-actions { margin-left: auto; }
+    .sticky-header .pa-actions-btn { padding: 6px 10px; }
+    .timeframe-pill-bar { margin-left: 0; }
+    .timeframe-btn-group .tf-pill { padding: 8px 2px; font-size: 0.75rem; }
+
+    /* The value comes first, the donut that splits it up second. */
+    .portfolio-top-summary > :first-child { order: 2; }
+    /* chart_logger.js paints the chart in one flat colour, which covered the
+       round corners of the card. */
+    #holdings-donut-chart .main-svg { background: transparent !important; }
+    .portfolio-analysis-page .mb-3 { margin-bottom: 10px !important; }
+    .portfolio-analysis-page .portfolio-top-summary .card-modern .card-body { padding: 12px; }
+    .portfolio-analysis-page .portfolio-top-summary .portfolio-hero-value,
+    #portfolio-total-value { font-size: 1.75rem !important; line-height: 1.2; }
+    .portfolio-analysis-page .portfolio-top-summary .metric-card { padding: 8px 6px; }
+    .portfolio-analysis-page .portfolio-top-summary .metric-label { font-size: clamp(0.6rem, 13cqw, 0.72rem); }
+    .portfolio-analysis-page .portfolio-top-summary .metric-value { font-size: clamp(0.72rem, 14cqw, 0.95rem); }
+    .portfolio-analysis-page .portfolio-top-summary .row > [class*="col-md-"] { margin-bottom: 0 !important; }
+    .portfolio-analysis-page .portfolio-top-summary .row > .col-md-4 { margin-bottom: 8px !important; }
+
+    /* Chart: the explanation goes below it, the lines come first. */
+    .portfolio-analysis-page .card-body:has(> .chart-benchmark-note) {
+        display: flex;
+        flex-direction: column;
+    }
+    .portfolio-analysis-page .chart-benchmark-note { order: 9; margin: 6px 0 4px; }
+    .portfolio-analysis-page .nav-tabs .nav-link { padding: 8px 12px; }
+    .portfolio-analysis-page #main-portfolio-chart-v2 { height: 320px !important; }
+
+    #rendite-breakdown { font-size: 0.875rem; }
+    #rendite-breakdown .mb-2 { margin-bottom: 6px !important; }
+
+    /* Without min-width the name never gives way and runs under the badge. */
+    .recent-activity-main > div { min-width: 0; }
+
+    /* Securities: a block of three lines per paper, four with dividends,
+       instead of ten columns to push sideways. The headings stay as buttons to sort by. */
+    .sec-table,
+    .sec-table thead,
+    .sec-table tbody { display: block; }
+    .sec-table thead tr {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 8px;
+        scrollbar-width: none;
+    }
+    .sec-table thead tr::-webkit-scrollbar { display: none; }
+    .sec-table .sec-th {
+        flex: none;
+        position: static;
+        padding: 0;
+        border: 1px solid var(--border-color);
+        border-radius: 999px;
+    }
+    .sec-table .sec-th:empty { display: none; }
+    .sec-table .sec-sort-link { display: block; padding: 7px 12px; }
+    .sec-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto 30px;
+        grid-template-areas:
+            "name name  value  more"
+            "type alloc profit more"
+            "qty  avg   pct    more"
+            "div  div   .      more";
+        align-items: center;
+        column-gap: 8px;
+        padding: 8px 0;
+        border-top: 1px solid var(--border-color);
+    }
+    .sec-row td {
+        padding: 0;
+        border: none;
+        font-size: 0.75rem;
+        line-height: 1.4;
+        color: var(--text-secondary);
+    }
+    .sec-row:hover td { background: none !important; }
+    .sec-c-name  { grid-area: name; }
+    .sec-c-value { grid-area: value; }
+    .sec-c-type  { grid-area: type; }
+    .sec-c-alloc { grid-area: alloc; }
+    .sec-c-profit { grid-area: profit; }
+    .sec-c-pct   { grid-area: pct; }
+    .sec-c-qty   { grid-area: qty; }
+    .sec-c-avg   { grid-area: avg; }
+    .sec-c-div   { grid-area: div; }
+    .sec-c-more  { grid-area: more; }
+    .sec-row .sec-c-name,
+    .sec-row .sec-c-value { font-size: 0.875rem; color: var(--text-primary); }
+    .sec-row .sec-c-value { font-weight: 600; }
+    .sec-row .sec-c-alloc,
+    .sec-row .sec-c-avg { text-align: left !important; overflow: hidden; text-overflow: ellipsis; }
+    .sec-row .sec-c-type,
+    .sec-row .sec-c-qty,
+    .sec-row .sec-c-div { padding-left: 34px; text-align: left !important; }
+    .sec-c-qty::after { content: " ×"; }
+    .sec-c-alloc::before,
+    .sec-c-div::before { content: attr(data-label) " "; }
+    .sec-c-div.is-empty { display: none; }
+    .sec-name-cell { min-width: 0; }
+    .sec-name-text { max-width: none; min-width: 0; }
+    .sec-detail-btn { width: 30px; height: 44px; padding: 0; font-size: 1rem; }
+
+    /* ── Simulator ── */
+    .ps-pair { column-gap: 10px; }
+    #breakdown-table-wrap .dash-spreadsheet-inner th,
+    #breakdown-table-wrap .dash-spreadsheet-inner td { padding: 8px 10px !important; }
+
+    /* ── Backtesting ── */
+    /* The switch gets a line of its own; it covered the chart's title. */
+    .scale-toggle-bar { position: static; justify-content: flex-end; padding: 8px 8px 0; }
+    /* As high as its rows, so no trades means no empty box. */
+    #backtesting-table .dash-spreadsheet-container { height: auto !important; max-height: 300px; }
+    .scale-btn { padding: 6px 14px; font-size: 0.75rem; }
+    .chart-container { height: 400px; }
+    .rules-header-right { flex: 1 1 100%; }
+    .rules-header-right .info-btn { padding: 6px 9px !important; font-size: 1rem; }
+    .rules-header-right .info-btn:first-child { margin-left: -9px; }
+    .run-backtest-btn { margin-left: auto; padding: 9px 14px; }
+    .ghost-spark { width: 18px; padding-top: 3px; }
+    .cond-code-toggle { padding: 4px 0; }
+
+    /* ── The real cost ── */
+    .real-cost-hero { padding: 8px 0 12px; }
+    .hero-icon-wrapper { display: none; }
+    .real-cost-title { font-size: 1.35rem; margin-bottom: 6px; }
+    .real-cost-subtitle { font-size: 0.9rem; line-height: 1.5; }
+    .real-cost-disclaimer { font-size: 0.75rem; line-height: 1.45; }
+    .real-cost-question { font-size: 1.05rem; }
+    .real-cost-page .text-center.mb-4 { margin-bottom: 12px !important; }
+    .preset-row { margin: 0 -4px !important; row-gap: 8px; }
+    .preset-row > .preset-col,
+    .preset-row > [class*="col"] {
+        flex: 0 0 33.333% !important;
+        max-width: 33.333% !important;
+        padding: 0 4px;
+        margin: 0 !important;
+    }
+    .preset-card { padding: 10px 4px; }
+    .preset-icon-circle { width: 36px; height: 36px; margin-bottom: 6px; }
+    .preset-label { font-size: 0.75rem; line-height: 1.3; min-height: 2.6em; margin-bottom: 2px; }
+    .preset-price { font-size: 0.88rem; }
+    .custom-divider { margin-top: 16px !important; margin-bottom: 12px !important; }
+
+    /* What it is on one line, price and button on the next. */
+    .custom-input-group {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        row-gap: 8px;
+        overflow: visible;
+        border-radius: 0 !important;
+    }
+    .custom-input-group > #custom-item-name {
+        grid-column: 1 / -1;
+        width: 100%;
+        border-right: 1px solid var(--input-border) !important;
+        border-radius: 6px !important;
+    }
+    .custom-input-group > #custom-item-name + .custom-ig-text { display: none; }
+    .custom-input-group > #custom-item-cost {
+        width: 100%;
+        max-width: none !important;
+        margin-left: 0 !important;
+        border-radius: 6px 0 0 6px !important;
+    }
+    .custom-input-group > .custom-submit-btn {
+        margin-left: 8px !important;
+        border-radius: 6px !important;
+    }
+    .section-hr { margin: 16px 0 !important; }
+    /* The page scrolls here after a calculation; the header covered the top. */
+    #real-cost-results { scroll-margin-top: 60px !important; }
+
+    .params-card { padding: 14px; margin-bottom: 16px; }
+    .params-title { margin-bottom: 8px; }
+    .params-card .row { align-items: flex-end; margin: 0 -5px; row-gap: 10px; }
+    .params-card .row > [class*="col"] {
+        flex: 0 0 50%;
+        max-width: 50%;
+        margin: 0 !important;
+        padding: 0 5px;
+    }
+    .param-label { font-size: 0.75rem; text-transform: none; letter-spacing: 0; line-height: 1.3; }
+    .recalc-btn { height: 40px; padding: 6px 8px; white-space: nowrap; }
+    .results-heading { font-size: 1.05rem; }
+    .results-section { margin-bottom: 14px; }
+    .results-section .row > [class*="col"] { margin: 0 0 8px !important; }
+    .results-section .row { margin-top: 0; }
+    /* Icon, label and amount side by side: three results fit on one screen. */
+    .result-card {
+        display: grid;
+        grid-template-columns: 32px minmax(0, 1fr) auto;
+        column-gap: 10px;
+        align-items: center;
+        padding: 12px 14px;
+        text-align: left;
+    }
+    .result-icon { grid-column: 1; grid-row: 1 / 3; margin: 0; }
+    .result-card-label { grid-column: 2; grid-row: 1; margin: 0; text-transform: none; letter-spacing: 0; }
+    .result-card-sub { grid-column: 2; grid-row: 2; line-height: 1.35; }
+    .result-card-value { grid-column: 3; grid-row: 1 / 3; margin: 0; font-size: 1.25rem; white-space: nowrap; }
+    .insight-callout { padding: 12px 14px; margin-bottom: 18px; }
+
+    /* Ten years next to each other printed over one another. As a list the
+       timeline runs from top to bottom. */
+    .timeline-title { margin-bottom: 10px; }
+    .timeline-wrapper { height: auto; margin: 0; }
+    .timeline-track {
+        top: 14px;
+        bottom: 14px;
+        left: 8px;
+        right: auto;
+        width: 3px;
+        height: auto;
+        background: linear-gradient(180deg, var(--primary-color) 0%, #a78bfa 50%, #f59e0b 100%);
+    }
+    .timeline-item {
+        position: relative;
+        left: auto !important;
+        transform: none;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 5px 0 5px 3px;
+    }
+    .timeline-dot { margin: 0 2px 0 0; flex: none; }
+    .timeline-info { flex: 1; display: flex; align-items: baseline; gap: 10px; }
+    .timeline-year { font-size: 0.85rem; min-width: 4.2em; text-align: left; }
+    .timeline-age { font-size: 0.78rem; }
+    .timeline-val { font-size: 0.9rem; margin-left: auto; font-variant-numeric: tabular-nums; }
+
+    /* ── Buy or rent ── */
+    .br-inputs { padding: 14px 12px 6px; }
+    .br-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .br-field .input-group { margin-bottom: 0 !important; }
+    .br-kpis { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .br-tile { padding: 10px 8px; display: flex; flex-direction: column; }
+    .br-tile .stat-label {
+        text-transform: none;
+        letter-spacing: 0;
+        font-size: 0.75rem;
+        min-height: 2.6em;
+    }
+    .br-tile .stat-value { font-size: 1.15rem; }
+    .br-table td + td { white-space: nowrap; }
+    .br-table th, .br-table td { padding-left: 4px; padding-right: 4px; }
+    .br-table th:last-child, .br-table td:last-child { padding-right: 0; }
+    .br-note { padding: 4px 0; }
+
+    /* ── Rank Lab ── */
+    .ml-header { padding: 8px 0 12px; }
+    .ml-kicker { margin-bottom: 6px; }
+    .ml-title { font-size: 1.4rem; margin-bottom: 8px; }
+    .ml-intro { font-size: 0.9rem; line-height: 1.5; margin-bottom: 4px; }
+    .ml-controls { padding: 14px 12px; }
+    .ml-num { width: auto; flex: 1; }
+    .ml-kpi-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .ml-kpi { padding: 12px 10px; }
+    .ml-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .ml-kpi-label { letter-spacing: 0; text-transform: none; font-size: 0.75rem; line-height: 1.3; }
+    .ml-kpi-value { font-size: 1.15rem; }
+    .ml-kpi-sub { font-size: 0.72rem; line-height: 1.35; }
+    .ml-findings { font-size: 0.9rem; line-height: 1.55; padding: 12px 14px; }
+    .ml-card { padding: 14px 12px; margin-bottom: 10px; }
+    .ml-card .ml-switch { flex: none; }
+    /* One line per company, so forty of them stay forty lines. */
+    .ml-table { font-size: 0.82rem; table-layout: fixed; }
+    .ml-table th { letter-spacing: 0; text-transform: none; padding: 6px 4px; }
+    .ml-table td { padding: 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ml-table th:nth-child(1) { width: 26px; }
+    .ml-table th:nth-child(3) { width: 50px; }
+    .ml-table th:nth-child(4) { width: 44px; }
+    .ml-table th:nth-child(5) { width: 62px; }
+
+    /* ── Landing page and legal pages ── */
+    .lp-page { padding: 0 0 32px; }
+    .lp-hero { padding: 12px 0 20px; }
+    .lp-card-icon { flex: none; width: 36px; height: 36px; font-size: 1.05rem; }
+    .lp-card-shot { aspect-ratio: 2 / 1; }
+    .lp-section { padding-top: 28px; }
+    .legal-title { font-size: 1.4rem; margin-bottom: 12px; }
+    .legal-back-link { margin-bottom: 12px; padding: 6px 0; }
+    .legal-text { font-size: 0.9rem; line-height: 1.6; }
+}
+
+@media (max-width: 350px) {
+    .sec-c-alloc::before { content: none; }
+}

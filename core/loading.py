@@ -47,7 +47,12 @@ _BOOT_SCRIPT = """<script>
         if (lang && lang.lang) lang = lang.lang;
     }
     document.documentElement.lang = lang === "de" ? "de" : "en";
-    if (stored("theme-store") === "night") boot.classList.add("night");
+    if (stored("theme-store") === "night") {
+        boot.classList.add("night");
+        // The app sets this class too, but only once its scripts have run.
+        // Until then the page behind the sign would be drawn in white.
+        document.body.classList.add("theme-night");
+    }
     var watcher = new MutationObserver(function () {
         if (!document.getElementById("page-content")) return;
         watcher.disconnect();

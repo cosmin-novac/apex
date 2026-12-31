@@ -1,0 +1,406 @@
+/* Night mode.
+ *
+ * Loaded after style.css. The colours that style.css takes from variables
+ * follow the theme on their own (see body.theme-night there). This file covers
+ * what does not: parts with fixed light colours, Bootstrap and the Dash
+ * components, inline colours written by the pages, and the Plotly charts.
+ */
+
+html:has(body.theme-night) { color-scheme: dark; }
+
+body.theme-night {
+    --surface-2: #1b2536;          /* table heads, chips, field addons */
+    --surface-hover: #1f2a3d;
+    --text-soft: #cbd5e1;
+    --primary-text: #a5b4fc;       /* the accent as text; as a fill it stays */
+    --sidebar-muted: #9399b2;
+}
+
+/* ── Fields ── */
+body.theme-night .main-content .form-control,
+body.theme-night .modal .form-control,
+body.theme-night .main-content .input-group > .form-control {
+    background: var(--input-bg) !important;
+    border-color: var(--input-border) !important;
+    color: var(--text-primary) !important;
+}
+body.theme-night .main-content .form-control:focus,
+body.theme-night .modal .form-control:focus {
+    border-color: var(--primary-color) !important;
+}
+body.theme-night .form-control::placeholder,
+body.theme-night textarea::placeholder { color: #8391a7; opacity: 1; }
+body.theme-night .main-content .form-control:disabled { color: var(--text-secondary) !important; }
+body.theme-night .input-group > .input-group-text,
+body.theme-night .custom-ig-text,
+body.theme-night .param-addon {
+    background: var(--surface-2) !important;
+    border-color: var(--input-border) !important;
+    color: var(--text-secondary) !important;
+}
+/* The rule box is written like text, without a frame around it. */
+body.theme-night .main-content textarea.ghost-input { background: none !important; }
+body.theme-night .main-content textarea.cond-code {
+    background: var(--content-bg) !important;
+    color: var(--text-soft) !important;
+}
+body.theme-night label,
+body.theme-night .form-label { color: var(--text-secondary); }
+body.theme-night .form-check-label { color: var(--text-primary) !important; }
+body.theme-night .form-check-input:not(:checked) {
+    background: var(--input-bg) !important;
+    border-color: #64748b !important;
+}
+body.theme-night .benchmark-checklist .form-check:hover { background: var(--surface-hover); }
+body.theme-night input:-webkit-autofill {
+    -webkit-text-fill-color: var(--text-primary);
+    box-shadow: 0 0 0 100px var(--input-bg) inset !important;
+}
+
+/* ── Dropdowns (dcc.Dropdown) ── */
+body.theme-night .Select-control,
+body.theme-night .dash-dropdown .Select-control,
+body.theme-night .is-open > .Select-control,
+body.theme-night .is-focused:not(.is-open) > .Select-control {
+    background: var(--input-bg) !important;
+    border-color: var(--input-border) !important;
+    color: var(--text-primary);
+}
+body.theme-night .Select .Select-value-label,
+body.theme-night .Select--single > .Select-control .Select-value .Select-value-label,
+body.theme-night .Select-input > input { color: var(--text-primary) !important; }
+body.theme-night .Select-placeholder { color: var(--text-secondary) !important; }
+body.theme-night .Select-menu-outer,
+body.theme-night .Select-menu {
+    background: var(--card-bg);
+    border-color: var(--input-border) !important;
+}
+body.theme-night .VirtualizedSelectOption,
+body.theme-night .Select-option { background: var(--card-bg); color: var(--text-primary); }
+body.theme-night .VirtualizedSelectFocusedOption,
+body.theme-night .Select-option.is-focused { background: var(--surface-hover) !important; }
+body.theme-night .VirtualizedSelectSelectedOption { color: #fff; }
+
+/* ── Date picker ── */
+body.theme-night .SingleDatePickerInput,
+body.theme-night .DateInput,
+body.theme-night .DateInput_input,
+body.theme-night .compact-date .DateInput_input {
+    background: var(--input-bg) !important;
+    border-color: var(--input-border) !important;
+    color: var(--text-primary) !important;
+}
+body.theme-night .DayPicker,
+body.theme-night .DayPicker__horizontal,
+body.theme-night .SingleDatePicker_picker,
+body.theme-night .CalendarMonth,
+body.theme-night .CalendarMonthGrid,
+body.theme-night .DayPicker_transitionContainer { background: var(--card-bg) !important; }
+body.theme-night .CalendarMonth_caption,
+body.theme-night .CalendarMonth_caption * { color: var(--text-primary); }
+body.theme-night .DayPicker_weekHeader { color: var(--text-secondary); }
+body.theme-night .CalendarDay__default {
+    background: var(--card-bg);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+}
+body.theme-night .CalendarDay__default:hover { background: var(--surface-hover); }
+body.theme-night .CalendarDay__blocked_out_of_range { color: #64748b; }
+body.theme-night .CalendarDay__selected { background: var(--primary-color); color: #fff; }
+body.theme-night .DayPickerNavigation_button__default {
+    background: var(--surface-2);
+    border-color: var(--input-border);
+}
+body.theme-night .DateInput_fangShape { fill: var(--card-bg); }
+
+/* ── Sliders ── */
+body.theme-night .rc-slider-rail { background: #334155; }
+body.theme-night .rc-slider-dot { background: var(--card-bg); border-color: #475569; }
+body.theme-night .rc-slider-dot-active { border-color: #96dbfa; }
+body.theme-night .rc-slider-mark-text { color: var(--text-secondary); }
+body.theme-night .rc-slider-mark-text-active { color: var(--text-primary); }
+
+/* ── Windows, popovers, notices, tabs ── */
+body.theme-night .modal-content,
+body.theme-night .popover {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+}
+body.theme-night .tr-modal .modal-content { border-color: var(--border-color); }
+body.theme-night .popover-header {
+    background: var(--surface-2);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+}
+body.theme-night .popover-body,
+body.theme-night .mc-info-popover .popover-body { color: var(--text-soft); }
+body.theme-night .popover-arrow::after { border-bottom-color: var(--card-bg); }
+body.theme-night .popover-arrow::before { border-bottom-color: var(--border-color); }
+body.theme-night .modal .btn-close { filter: invert(1) grayscale(1); }
+body.theme-night .pa-menu-item { color: var(--text-primary); }
+body.theme-night .pa-menu-item i { color: var(--text-secondary); }
+body.theme-night .pa-menu-danger,
+body.theme-night .pa-menu-danger i { color: #fca5a5; }
+body.theme-night .pa-menu-sep { background: var(--border-color); }
+body.theme-night .header-checklist .form-check:hover,
+body.theme-night .header-radio-list .form-check:hover { background: var(--surface-hover); }
+body.theme-night .alert {
+    background: var(--surface-2);
+    border-color: var(--input-border);
+    color: var(--text-soft);
+}
+body.theme-night .alert-danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
+body.theme-night .alert-warning { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+body.theme-night .alert-success { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }
+body.theme-night .badge.bg-light {
+    background: var(--surface-2) !important;
+    color: var(--text-soft) !important;
+}
+body.theme-night .badge.bg-warning,
+body.theme-night .badge.bg-info { color: #161a1f; }
+body.theme-night .btn-outline-secondary:not(:hover) { color: var(--text-secondary); border-color: var(--input-border); }
+body.theme-night hr { background-color: var(--border-color); opacity: 1; }
+body.theme-night .border-bottom,
+body.theme-night .border-top,
+body.theme-night .border { border-color: var(--border-color) !important; }
+body.theme-night .page-loading { color: var(--text-secondary); }
+
+/* The accent and the dark reds and greens are made for white paper. */
+body.theme-night .btn-outline-primary:not(:hover),
+body.theme-night .btn-secondary:not(:hover),
+body.theme-night .main-content .btn-link,
+body.theme-night .modal .btn-link,
+body.theme-night .popover .btn-link,
+body.theme-night .portfolio-analysis-page .nav-tabs .nav-link.active,
+body.theme-night .join-btn:not(:disabled),
+body.theme-night .cond-save,
+body.theme-night .load-history-btn:not(:disabled),
+body.theme-night .legal-text a,
+body.theme-night .preset-price,
+body.theme-night .timeline-val,
+body.theme-night .text-primary-custom,
+body.theme-night .br-tile-buy .stat-value { color: var(--primary-text) !important; }
+body.theme-night .btn-outline-primary:not(:hover) { border-color: var(--primary-text); }
+body.theme-night .br-tile-rent .stat-value { color: #34d399; }
+body.theme-night .text-danger,
+body.theme-night .text-danger-custom { color: #f87171 !important; }
+body.theme-night .main-content .btn-link.header-icon-btn,
+body.theme-night .main-content .btn-link.info-btn,
+body.theme-night .main-content .btn-link.mc-info-btn,
+body.theme-night .main-content .btn-link.cond-remove { color: var(--text-secondary) !important; }
+body.theme-night .main-content .btn-link.header-dropdown-btn { color: #e5e7eb !important; }
+
+/* Colours the pages write into the element itself. */
+body.theme-night .main-content [style*="color: rgb(4, 120, 87)"] { color: #34d399 !important; }
+body.theme-night .main-content [style*="color: rgb(185, 28, 28)"],
+body.theme-night .main-content [style*="color: rgb(220, 38, 38)"],
+body.theme-night .main-content [style*="color: rgb(239, 68, 68)"] { color: #f87171 !important; }
+body.theme-night .main-content [style*="color: rgb(180, 83, 9)"] { color: #f0994a !important; }
+body.theme-night .main-content [style*="color: rgb(29, 78, 216)"] { color: #93c5fd !important; }
+body.theme-night .main-content [style*="color: rgb(99, 102, 241)"] { color: var(--primary-text) !important; }
+body.theme-night .main-content [style*="color: rgb(0, 112, 74)"] { color: #34d399 !important; }
+body.theme-night .main-content [style*="color: rgb(100, 116, 139)"],
+body.theme-night .main-content [style*="color: rgb(107, 114, 128)"] { color: var(--text-secondary) !important; }
+
+/* ── Tables ── */
+body.theme-night .dash-table-container .dash-spreadsheet td.dash-cell,
+body.theme-night .dash-table-container .dash-spreadsheet td.dash-cell div {
+    background-color: var(--card-bg) !important;
+    color: var(--text-primary) !important;
+}
+body.theme-night .dash-table-container .dash-spreadsheet tr:nth-child(odd) td.dash-cell,
+body.theme-night .dash-table-container .dash-spreadsheet tr:nth-child(odd) td.dash-cell div {
+    background-color: #151f30 !important;
+}
+body.theme-night .dash-table-container .dash-spreadsheet th.dash-header,
+body.theme-night .dash-spreadsheet-container .dash-spreadsheet-inner th {
+    background-color: var(--surface-2) !important;
+    color: var(--text-secondary) !important;
+}
+
+body.theme-night .sec-table .sec-th {
+    background: var(--surface-2);
+    border-color: var(--border-color);
+}
+body.theme-night .sec-sort-link { color: var(--text-soft); }
+body.theme-night .sec-row td,
+body.theme-night .sec-history-table td,
+body.theme-night .sec-history-table th { border-color: var(--border-color); }
+body.theme-night .sec-row:hover td { background: var(--surface-hover); }
+body.theme-night .sec-type,
+body.theme-night .sec-detail-btn,
+body.theme-night .sec-history-table th { color: var(--text-secondary); }
+body.theme-night .sec-detail-btn:hover { background: var(--surface-hover); color: var(--primary-text); }
+body.theme-night .sec-history-table [style*="color: rgb(55, 65, 81)"] { color: var(--text-soft) !important; }
+
+body.theme-night .pcmp-table th {
+    background: var(--surface-2);
+    border-color: var(--border-color);
+    color: var(--text-secondary);
+}
+body.theme-night .pcmp-table td { border-color: var(--border-color); }
+body.theme-night .pcmp-asset { background: var(--card-bg); color: var(--text-primary); }
+body.theme-night .pcmp-row-portfolio td,
+body.theme-night .pcmp-row-portfolio .pcmp-asset { background-color: #1e2547; }
+body.theme-night .pcmp-na { color: #8391a7; }
+body.theme-night .pcmp-table tbody tr:hover td { filter: brightness(1.1); }
+
+/* ── Portfolio analysis ── */
+body.theme-night .chart-chip { color: var(--text-soft); }
+body.theme-night .chart-chip[style*="#4a3aa7"] { --chip: #9b8cf5 !important; }
+body.theme-night .history-source,
+body.theme-night .chart-benchmark-note,
+body.theme-night .pcmp-hint,
+body.theme-night .input-hint { color: var(--text-secondary); }
+body.theme-night .card-header-modern {
+    background: linear-gradient(to right, rgba(99, 102, 241, 0.12), rgba(17, 24, 39, 0));
+}
+body.theme-night .portfolio-summary-box { background: var(--surface-2); }
+body.theme-night .portfolio-summary-item { border-color: var(--border-color); }
+body.theme-night .sync-spinner-large,
+body.theme-night .sync-step-spinner {
+    border-color: #334155;
+    border-top-color: var(--primary-color);
+}
+body.theme-night .scale-btn { background: var(--surface-2); }
+body.theme-night .scale-btn.active { background: var(--primary-color); }
+
+/* ── Simulator and backtesting ── */
+body.theme-night .mc-tile { background: var(--surface-2); border-color: var(--border-color); }
+body.theme-night .mc-tile-value,
+body.theme-night .mc-table tbody td,
+body.theme-night .rule-guide-h { color: var(--text-primary); }
+body.theme-night .mc-tile-label,
+body.theme-night .mc-tile-note,
+body.theme-night .mc-hero-note,
+body.theme-night .mc-footnote,
+body.theme-night .mc-table thead th,
+body.theme-night .rule-guide-ref { color: var(--text-secondary); }
+body.theme-night .mc-table tbody th,
+body.theme-night #info-modal .modal-body p,
+body.theme-night #info-modal .modal-body li { color: var(--text-soft); }
+body.theme-night .mc-table thead th,
+body.theme-night .mc-table tbody tr + tr th,
+body.theme-night .mc-table tbody tr + tr td,
+body.theme-night .mc-footnote { border-color: var(--border-color); }
+body.theme-night #info-modal .modal-body code { background: var(--surface-2); color: var(--primary-text); }
+
+/* ── The real cost ── */
+body.theme-night .insight-callout {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.4);
+}
+body.theme-night .insight-text { color: #fde68a; }
+body.theme-night .timeline-dot { border-color: var(--content-bg); }
+
+/* ── Rank Lab ── */
+body.theme-night .ml-page {
+    --ml-ink: #e5e7eb;
+    --ml-body: #cbd5e1;
+    --ml-muted: #94a3b8;
+    --ml-rule: #263244;
+    --ml-accent: #93c5fd;
+}
+body.theme-night .ml-controls,
+body.theme-night .ml-card,
+body.theme-night .ml-kpi,
+body.theme-night .ml-kpi-grid { background: var(--card-bg); }
+body.theme-night .ml-findings { background: var(--surface-2); }
+body.theme-night .ml-table td,
+body.theme-night .ml-log li { border-color: var(--border-color); }
+body.theme-night .ml-table tr:hover td { background: var(--surface-hover); }
+body.theme-night .ml-controls .ml-preset { background: var(--surface-2); color: var(--ml-body) !important; }
+body.theme-night .ml-run-btn,
+body.theme-night .ml-run-btn:hover,
+body.theme-night .ml-run-btn:focus,
+body.theme-night .ml-controls .ml-preset:hover,
+body.theme-night .ml-controls .ml-preset:focus,
+body.theme-night .ml-help:hover { color: #161a1f !important; }
+body.theme-night .ml-controls .ml-preset:hover,
+body.theme-night .ml-controls .ml-preset:focus { background: var(--ml-ink); }
+body.theme-night .ml-radio .form-check-input:checked,
+body.theme-night .ml-switch .form-check-input:checked {
+    background-color: var(--primary-color) !important;
+    border-color: var(--primary-color) !important;
+}
+body.theme-night .ml-log-plus { color: #34d399; }
+body.theme-night .ml-log-minus { color: #f87171; }
+
+/* ── Landing page ── */
+body.theme-night .lp-page {
+    --lp-ink: #e5e7eb;
+    --lp-body: #cbd5e1;
+    --lp-muted: #94a3b8;
+    --lp-rule: #334155;
+    --lp-paper: #1e293b;
+    --lp-accent: #93c5fd;
+}
+body.theme-night .lp-btn-primary,
+body.theme-night .lp-btn-primary:hover { color: #161a1f; }
+body.theme-night .lp-card,
+body.theme-night .lp-chart-card,
+body.theme-night .lp-hero-frame { background: var(--card-bg); }
+body.theme-night .lp-card-link:hover .lp-card { border-color: #475569; }
+body.theme-night .lp-frame-bar { background: var(--surface-2); }
+body.theme-night .lp-frame-dot { background: #475569; }
+body.theme-night .lp-sub-link { border-bottom-color: #475569; }
+/* The pictures show the app by day. Dimmed, they do not glare. */
+body.theme-night .lp-card-shot,
+body.theme-night .lp-hero-shot { filter: brightness(0.82); }
+body.theme-night .lp-tint-indigo { background: rgba(99, 102, 241, 0.2);  color: #a5b4fc; }
+body.theme-night .lp-tint-amber  { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+body.theme-night .lp-tint-green  { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+body.theme-night .lp-tint-violet { background: rgba(139, 92, 246, 0.2);  color: #c4b5fd; }
+body.theme-night .lp-tint-cyan   { background: rgba(6, 182, 212, 0.18);  color: #67e8f9; }
+body.theme-night .lp-tint-rose   { background: rgba(244, 63, 94, 0.18);  color: #fda4af; }
+
+/* ── Charts ──
+   The server draws every chart for white paper and does not know the theme.
+   Plotly writes its colours as inline styles on SVG elements, so they can be
+   overruled here: no second round trip, and the switch takes effect at once.
+   The donut is left alone, its card is dark by day too. */
+body.theme-night .js-plotly-plot .main-svg { background: transparent !important; }
+body.theme-night .js-plotly-plot .bglayer .bg,
+body.theme-night .js-plotly-plot .plotbg .bg { fill: transparent !important; }
+body.theme-night .js-plotly-plot .legend .bg { fill: rgba(17, 24, 39, 0.85) !important; stroke: var(--input-border) !important; }
+body.theme-night .js-plotly-plot .gridlayer path { stroke: rgba(148, 163, 184, 0.16) !important; }
+body.theme-night .js-plotly-plot .zerolinelayer path { stroke: rgba(148, 163, 184, 0.4) !important; }
+body.theme-night .js-plotly-plot .xlines-above,
+body.theme-night .js-plotly-plot .ylines-above,
+body.theme-night .js-plotly-plot .xlines-below,
+body.theme-night .js-plotly-plot .ylines-below { stroke: #334155 !important; }
+body.theme-night .js-plotly-plot .xaxislayer-above text,
+body.theme-night .js-plotly-plot .yaxislayer-above text,
+body.theme-night .js-plotly-plot .xaxislayer-below text,
+body.theme-night .js-plotly-plot .yaxislayer-below text,
+body.theme-night .js-plotly-plot .overaxes-above text,
+body.theme-night .js-plotly-plot .legendtext,
+body.theme-night .js-plotly-plot .infolayer .g-gtitle text,
+body.theme-night .js-plotly-plot .infolayer [class*="title"] text,
+body.theme-night .js-plotly-plot .infolayer text[class*="title"],
+body.theme-night .js-plotly-plot .colorbar text { fill: var(--text-soft) !important; }
+/* Tooltips */
+body.theme-night .js-plotly-plot .hoverlayer .legend .bg,
+body.theme-night .js-plotly-plot .hoverlayer .axistext path {
+    fill: #1e293b !important;
+    stroke: #475569 !important;
+}
+body.theme-night .js-plotly-plot .hoverlayer .legend text,
+body.theme-night .js-plotly-plot .hoverlayer .axistext text { fill: #e5e7eb !important; }
+/* The line under the pointer; Plotly puts a white one behind it. */
+body.theme-night .js-plotly-plot .hoverlayer .spikeline {
+    stroke: rgba(148, 163, 184, 0.6) !important;
+    stroke-width: 1px !important;
+}
+/* Line colours that are too dark on a dark card, one lighter step each. */
+body.theme-night .js-plotly-plot [style*="stroke: rgb(74, 58, 167)"] { stroke: #9b8cf5 !important; }
+body.theme-night .js-plotly-plot [style*="stroke: rgb(29, 78, 216)"] { stroke: #6ea0ff !important; }
+body.theme-night .js-plotly-plot [style*="stroke: rgb(180, 83, 9)"] { stroke: #f0994a !important; }
+body.theme-night .js-plotly-plot [style*="stroke: rgb(99, 102, 241)"] { stroke: #8b8ffb !important; }
+body.theme-night .js-plotly-plot [style*="fill: rgb(74, 58, 167)"] { fill: #9b8cf5 !important; }
+body.theme-night .js-plotly-plot [style*="fill: rgb(29, 78, 216)"] { fill: #6ea0ff !important; }
+body.theme-night .js-plotly-plot [style*="fill: rgb(180, 83, 9)"] { fill: #f0994a !important; }
+body.theme-night .js-plotly-plot [style*="fill: rgb(99, 102, 241)"] { fill: #a5b4fc !important; }
+body.theme-night .js-plotly-plot .annotation-text[style*="fill: rgb(100, 116, 139)"],
+body.theme-night .js-plotly-plot .annotation-text[style*="fill: rgb(42, 63, 95)"] { fill: #94a3b8 !important; }
