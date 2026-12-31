@@ -24,9 +24,9 @@ def _remembered():
 
 
 def test_every_remembered_page_is_a_real_route():
-    routes = re.search(r'routes = \{(.+?)\}', SOURCE).group(1)
+    pages = SOURCE[SOURCE.index("_PAGES = ["):SOURCE.index("_PAGE_KEYS = ")]
     for page in _remembered():
-        assert f'"{page}"' in routes, f"{page} is remembered but not routed"
+        assert f'"{page}"' in pages, f"{page} is remembered but not routed"
 
 
 def test_the_legal_pages_are_not_remembered():
