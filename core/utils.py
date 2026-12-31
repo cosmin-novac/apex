@@ -63,6 +63,17 @@ def plotly_separators(lang="de"):
     return ",." if lang == "de" else ".,"
 
 
+def table_eur_format(lang="de"):
+    """Column format for a DataTable that reads like fmt_eur.
+
+    The browser formats the cells, so the table data stays numeric.
+    """
+    decimal, group = plotly_separators(lang)
+    symbol = ["", " €"] if lang == "de" else ["€", ""]
+    return {"locale": {"decimal": decimal, "group": group, "symbol": symbol},
+            "nully": "", "prefix": None, "specifier": "$,.2f"}
+
+
 def _find_peaks(*args, **kwargs):
     global _scipy_find_peaks
     if _scipy_find_peaks is None:

@@ -928,7 +928,7 @@ def layout(lang="en"):
                                  html.Span(t("pa.switch_demo", lang), id="pa-menu-demo-label")],
                                 id="pa-menu-demo", className="pa-menu-item", n_clicks=0),
                     html.Div(className="pa-menu-sep"),
-                    html.Button([html.I(className="bi bi-trash3 me-2"),
+                    html.Button([html.I(className="bi bi-trash me-2"),
                                  t("pa.clear_data", lang)],
                                 id="pa-menu-clear", className="pa-menu-item pa-menu-danger",
                                 n_clicks=0),
