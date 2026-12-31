@@ -203,3 +203,37 @@ def test_a_missing_header_does_not_show_the_raw_address(server, monkeypatch):
     assert result["success"] is False
     assert "https://" not in result["error"]
     assert "update Apex" in result["error"]
+
+
+def _shows_code_field(uid, step="initial"):
+    from components.tr_connector import code_step
+    shown = code_step(uid, step, "de")
+    return shown is not None and shown[1] == {"display": "block"} and shown[4] == "otp"
+
+
+def test_the_code_field_comes_back_when_the_answer_was_lost(server):
+    """The phone dropped the answer to "request code" while the user was in the
+    Trade Republic app, so only the server knows that a code is out."""
+    uid = "e2e-lost-answer"
+    assert not _shows_code_field(uid)
+    assert tr_api.initiate_login("+49 151 23456789", "0000", user_id=uid)["success"]
+    assert _shows_code_field(uid)
+    assert not _shows_code_field(uid, step="syncing")
+
+    # A reconnect in between must not cost the user the code.
+    conn = tr_api.get_connection(uid)
+    conn.api = conn._new_api()
+    assert tr_api.complete_login(CODE, user_id=uid)["success"]
+    assert not _shows_code_field(uid)
+
+
+def test_going_back_or_waiting_too_long_shows_the_form(server, monkeypatch):
+    uid = "e2e-back"
+    tr_api.initiate_login("+49 151 23456789", "0000", user_id=uid)
+    tr_api.cancel_login(uid)
+    assert not _shows_code_field(uid)
+
+    tr_api.initiate_login("+49 151 23456789", "0000", user_id=uid)
+    assert _shows_code_field(uid)
+    monkeypatch.setattr(tr_api, "CODE_STEP_SECONDS", 0)
+    assert not _shows_code_field(uid)
