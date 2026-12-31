@@ -295,7 +295,7 @@ def _build_results(name, cost, age, growth, years_left, future_value, lost, mult
                 dbc.Col(
                     html.Div([
                         html.Div([
-                            html.I(className="bi bi-graph-up-arrow",
+                            html.I(className="bi bi-graph-up",
                                    style={"fontSize": "1.5rem", "color": "#6366f1"}),
                         ], className="result-icon"),
                         html.Div(t("rc.true_cost", lang), className="result-card-label"),

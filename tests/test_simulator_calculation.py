@@ -61,6 +61,22 @@ def test_two_years_with_withdrawal_and_tax_worked_out_by_hand(monkeypatch):
     assert rows[1]["Ending Value"] == round(value - 11_000 - tax, 2)
 
 
+@pytest.mark.parametrize("lang, decimal, group, symbol", [
+    ("de", ",", ".", ["", " €"]),       # 98.750,00 €
+    ("en", ".", ",", ["€", ""]),        # €98,750.00
+])
+def test_the_yearly_table_shows_amounts_as_euros(monkeypatch, lang, decimal, group, symbol):
+    rows, columns = _run(monkeypatch, lang_data=lang)[1:3]
+    assert rows[0]["Ending Value"] == 98_750.0          # still a number
+    year, *amounts = columns
+    assert year["id"] == "Year" and "format" not in year
+    assert {c["id"] for c in amounts} == set(rows[0]) - {"Year"}
+    for column in amounts:
+        assert column["type"] == "numeric"
+        assert column["format"]["specifier"] == "$,.2f"
+        assert column["format"]["locale"] == {"decimal": decimal, "group": group, "symbol": symbol}
+
+
 def test_the_gain_share_does_not_change_when_only_money_is_withdrawn():
     """Selling a part of a portfolio leaves the gain share of the rest alone."""
     df = simulate_portfolio(100_000, 0.0, "fixed", 5_000, 5, 0.25)

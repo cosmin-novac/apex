@@ -276,7 +276,9 @@ _COL_KEYS = {
 
 
 def _table_columns(df, lang):
-    return [{"name": t(_COL_KEYS.get(c, c), lang), "id": c} for c in df.columns]
+    amount = {"type": "numeric", "format": cu.table_eur_format(lang)}
+    return [{"name": t(_COL_KEYS.get(c, c), lang), "id": c, **({} if c == "Year" else amount)}
+            for c in df.columns]
 
 
 # The flows are plotted as CUMULATIVE sums: over a multi-decade horizon,
