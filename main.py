@@ -223,6 +223,7 @@ app.layout = dbc.Container([
     # Ticks the background prefetch: one page per tick, so the work is spread
     # across round trips instead of blocking the main thread in one burst.
     dcc.Interval(id="page-prefetch", interval=700),
+    dcc.Store(id="prefetch-tick"),
     mobile_header,
     mobile_overlay,
     dbc.Row([
@@ -297,23 +298,42 @@ app.clientside_callback(
 )
 
 
-@app.callback(Output("url", "pathname"), Input("url", "pathname"))
-def redirect_to_default(pathname):
-    routes = {"/", "/compare", "/backtesting", "/portfolio", "/riskbands", "/realcost", "/buyrent", "/ranks", "/impressum", "/privacy"}
-    if pathname in (None, ""):
-        return "/"
-    if pathname == "/megacap":  # the page was called Mega-cap Lab before
-        return "/ranks"
-    if pathname not in routes:
-        return "/"
-    return dash.no_update
+# In the browser, like everything else that follows a tap on a menu entry. Dash
+# holds back every callback that reads the address until this one is done, so
+# asking the server here made each page switch wait for its answer.
+app.clientside_callback(
+    """
+    function(pathname) {
+        const known = %s;
+        if (pathname === "/megacap") return "/ranks";  // the page's earlier name
+        return known.indexOf(pathname) === -1 ? "/" : window.dash_clientside.no_update;
+    }
+    """ % json.dumps([path for _key, _fn, paths in _PAGES for path in paths]),
+    Output("url", "pathname"),
+    Input("url", "pathname"),
+)
+
+
+# Building a page keeps a phone busy for up to a second and a half, and taps
+# wait for that long. So a phone builds a page when it is opened, and only wider
+# screens build the others ahead of time.
+app.clientside_callback(
+    """
+    function(tick) {
+        return window.matchMedia("(max-width: 768px)").matches
+            ? window.dash_clientside.no_update : tick;
+    }
+    """,
+    Output("prefetch-tick", "data"),
+    Input("page-prefetch", "n_intervals"),
+)
 
 
 @app.callback([Output(f"page-wrap-{key}", "children") for key in _PAGE_KEYS]
               + [Output("pages-mounted", "data"),
                  Output("page-prefetch", "disabled")],
               [Input("url", "pathname"), Input("lang-store", "data"),
-               Input("page-prefetch", "n_intervals")],
+               Input("prefetch-tick", "data")],
               State("pages-mounted", "data"))
 def mount_pages(pathname, lang_data, _tick, mounted):
     """Build a page the first time somebody asks for it, and never again.
@@ -334,7 +354,7 @@ def mount_pages(pathname, lang_data, _tick, mounted):
     cost up to 2.8 s on a throttled phone, so the rest are also prefetched in
     the background, one per tick. Each is its own round trip, which leaves the
     main thread free between them, and by the time somebody navigates the page
-    is usually already there.
+    is usually already there. Phones skip this, see prefetch-tick above.
 
     A language change rebuilds the visible page and drops the rest, which
     re-mounts them in the new language when they are next visited.
@@ -350,7 +370,7 @@ def mount_pages(pathname, lang_data, _tick, mounted):
     mounted = list(mounted or [])
     if active not in mounted:
         wanted = active                       # asked for, build it now
-    elif ctx.triggered_id == "page-prefetch":
+    elif ctx.triggered_id == "prefetch-tick":
         wanted = next((k for k in _PAGE_KEYS if k not in mounted), None)
         if wanted is None:
             # Everything is up. Stop the interval rather than let it poll the
@@ -394,12 +414,22 @@ app.clientside_callback(
 )
 
 
-@app.callback(
-    [Output("backtesting-link", "active"), Output("portfolio-link", "active"), Output("compare-link", "active"), Output("realcost-link", "active"), Output("buyrent-link", "active"), Output("megacap-link", "active")],
+_NAV_LINKS = [("backtesting-link", "backtesting"), ("portfolio-link", "psim"), ("compare-link", "compare"),
+              ("realcost-link", "realcost"), ("buyrent-link", "buyrent"), ("megacap-link", "ranks")]
+
+app.clientside_callback(
+    """
+    function(pathname) {
+        const page = %s[pathname];
+        return %s.map(key => key === page);
+    }
+    """ % (
+        json.dumps({p: key for key, _fn, paths in _PAGES for p in paths}),
+        json.dumps([key for _link, key in _NAV_LINKS]),
+    ),
+    [Output(link, "active") for link, _key in _NAV_LINKS],
     Input("url", "pathname"),
 )
-def set_active_link(pathname):
-    return pathname == "/backtesting", pathname == "/portfolio", pathname == "/compare", pathname == "/realcost", pathname == "/buyrent", pathname in ("/ranks", "/megacap")
 
 
 app.clientside_callback(
@@ -478,28 +508,20 @@ def update_sidebar_lang(lang_data):
     return t("nav.portfolio_analysis", lang), t("nav.backtesting", lang), t("nav.investment_simulator", lang), t("nav.real_cost", lang), t("nav.buy_rent", lang), t("nav.megacap", lang), t("nav.tagline", lang), t("legal.impressum", lang), t("legal.privacy", lang)
 
 
+# The menu itself is opened and closed by assets/mobile_menu.js.
 app.clientside_callback(
     """
-    function(menu_clicks, overlay_clicks, pathname) {
-        const ctx = dash_clientside.callback_context;
-        const triggered = (ctx && ctx.triggered && ctx.triggered.length) ? ctx.triggered[0].prop_id.split('.')[0] : null;
-        if (triggered === 'mobile-overlay' || triggered === 'url') {
-            document.body.classList.remove('sidebar-open');
-            if (triggered === 'url') {
-                // A new route starts at the top, not at the previous page's
-                // scroll position. Desktop scrolls .content-col, mobile the window.
-                const col = document.querySelector('.content-col');
-                if (col) col.scrollTop = 0;
-                window.scrollTo(0, 0);
-            }
-            return dash_clientside.no_update;
-        }
-        if (triggered === 'mobile-menu-btn') document.body.classList.toggle('sidebar-open');
-        return dash_clientside.no_update;
+    function(pathname) {
+        // A new route starts at the top, not at the previous page's
+        // scroll position. Desktop scrolls .content-col, mobile the window.
+        const col = document.querySelector('.content-col');
+        if (col) col.scrollTop = 0;
+        window.scrollTo(0, 0);
+        return window.dash_clientside.no_update;
     }
     """,
     Output("mobile-sidebar-dummy", "data"),
-    [Input("mobile-menu-btn", "n_clicks"), Input("mobile-overlay", "n_clicks"), Input("url", "pathname")],
+    Input("url", "pathname"),
     prevent_initial_call=True,
 )
 
