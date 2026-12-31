@@ -1582,10 +1582,12 @@ def register_callbacks(app):
 
         uid = auth.current_uid(current_user)
 
-        from components.tr_api import reconnect, is_connected, start_fetch_async
+        from components.tr_api import (awaiting_code, reconnect, is_connected,
+                                       start_fetch_async)
 
-        # If not connected, try silent reconnect with stored creds
-        if not is_connected(user_id=uid) and encrypted_creds:
+        # If not connected, try silent reconnect with stored creds. Not while a
+        # code is out: the window then opens on the code field.
+        if not is_connected(user_id=uid) and encrypted_creds and not awaiting_code(uid):
             reconnect(encrypted_creds, user_id=uid)
 
         # Still not connected? Open TR Connect modal

@@ -15,6 +15,8 @@ from datetime import datetime
 from components.tr_api import (
     initiate_login,
     complete_login,
+    awaiting_code,
+    cancel_login,
     fetch_portfolio,
     fetch_all_data,
     reconnect,
@@ -136,6 +138,23 @@ def resolve_sync_outcome(uid, silence_seconds=_SYNC_SILENCE_SECONDS):
 
     return {"success": False,
             "error": "The sync stopped without finishing. Please try again."}
+
+
+def code_step(uid, step, lang):
+    """What the window shows when a code is out but the form is still there.
+
+    The code field used to come only with the answer to "request code". On a
+    phone people open the Trade Republic app for the code while that request
+    runs; the phone then drops the answer, or reloads the page, and the field
+    never appeared. The server knows that a code is out, so it is asked.
+
+    Returns None when there is nothing to change, else the values for the four
+    views, the step, both feedback lines, the status class and its text.
+    """
+    if step != "initial" or not uid or not awaiting_code(uid):
+        return None
+    return ({"display": "none"}, {"display": "block"}, {"display": "none"}, {"display": "none"},
+            "otp", "", "", "connection-status connecting", t("tr.st_code", lang))
 
 
 def create_tr_connector_card(lang="de"):
@@ -570,9 +589,12 @@ def register_tr_callbacks(app):
         prevent_initial_call=True,
     )
     def deliver_sync_result(_n, step, current_user, lang_data):
-        if step != "syncing":
-            raise PreventUpdate
         uid = auth.current_uid(current_user)
+        if step != "syncing":
+            code = code_step(uid, step, get_lang(lang_data))
+            if code is None:
+                raise PreventUpdate
+            return (*code, no_update, no_update, no_update, no_update, no_update)
         if not uid:
             raise PreventUpdate
         from components.tr_api import get_cached_portfolio, take_fetch_data
@@ -626,6 +648,29 @@ def register_tr_callbacks(app):
             "connection-status disconnected", t("tr.st_failed", lang),
             no_update, no_update, no_update, no_update, no_update,
         )
+
+    # The same after a reload, when the window is opened again.
+    @app.callback(
+        [Output('tr-initial-view', 'style', allow_duplicate=True),
+         Output('tr-otp-view', 'style', allow_duplicate=True),
+         Output('tr-syncing-view', 'style', allow_duplicate=True),
+         Output('tr-connected-view', 'style', allow_duplicate=True),
+         Output('tr-auth-step', 'data', allow_duplicate=True),
+         Output('tr-auth-feedback', 'children', allow_duplicate=True),
+         Output('tr-otp-feedback', 'children', allow_duplicate=True),
+         Output('tr-connection-status', 'className', allow_duplicate=True),
+         Output('tr-status-text', 'children', allow_duplicate=True)],
+        Input('tr-connect-modal', 'is_open'),
+        [State('tr-auth-step', 'data'),
+         State('current-user-store', 'data'),
+         State('lang-store', 'data')],
+        prevent_initial_call=True,
+    )
+    def show_code_step_on_open(is_open, step, current_user, lang_data):
+        code = is_open and code_step(auth.current_uid(current_user), step, get_lang(lang_data))
+        if not code:
+            raise PreventUpdate
+        return code
 
     # Saved-credentials guidance. Two flavors:
     #  - server session cookies still exist → one-click silent reconnect link
@@ -823,6 +868,8 @@ def register_tr_callbacks(app):
         
         # Handle back button
         if triggered == 'tr-back-btn':
+            if uid:
+                cancel_login(uid)
             return (
                 {"display": "block"}, {"display": "none"}, {"display": "none"}, {"display": "none"},
                 "initial", "", "",

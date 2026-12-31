@@ -3050,6 +3050,9 @@ class TRConnection:
             if self._cookies_path.exists():
                 self._cookies_path.unlink()
 
+            # An earlier code is void from here on.
+            self._clear_pending_login()
+
             # Starts web login and sends a 4-digit code to the TR app/SMS.
             # pytr's Playwright WAF resolver is sync-only, so keep it out of
             # Apex's asyncio worker loop.
@@ -3089,7 +3092,9 @@ class TRConnection:
             # the initiate phase's stale "code sent" line during verification.
             self._write_progress(2, "Login", "Verifying the code…")
 
-            if not self.api and not self._restore_pending_login():
+            # A reconnect in between leaves a client that knows no login.
+            if (not getattr(self.api, "_process_id", None)
+                    and not self._restore_pending_login()):
                 return {"success": False, "error": "No login in progress. Please start again."}
 
             code = (code or "").strip()
@@ -3668,6 +3673,22 @@ def initiate_login(phone_no: str, pin: str, user_id: str = "_default") -> Dict[s
             "success": False,
             "error": "Starting the Trade Republic login took too long. Please try again.",
         }
+
+
+# How long the window offers the code field for a code it asked for earlier.
+CODE_STEP_SECONDS = 5 * 60
+
+
+def awaiting_code(user_id: str = "_default") -> bool:
+    """True while Trade Republic has sent this user a code that is not used yet."""
+    pending = _mem_get(_safe_user_id(user_id), "pending_login") or {}
+    age = datetime.now().timestamp() - float(pending.get("ts") or 0)
+    return bool(pending.get("process_id")) and age < CODE_STEP_SECONDS
+
+
+def cancel_login(user_id: str = "_default") -> None:
+    """Forget the code that was asked for, so the window shows the form again."""
+    get_connection(user_id)._clear_pending_login()
 
 
 def complete_login(code: str, user_id: str = "_default") -> Dict[str, Any]:
