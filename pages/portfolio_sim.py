@@ -343,8 +343,8 @@ def _apply_layout(fig, lang):
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, font_size=10),
         xaxis=dict(title=t("ps.year", lang), showgrid=True, gridcolor='#f1f5f9', dtick=5),
         yaxis=dict(title=t("ps.amount_eur", lang), showgrid=True, gridcolor='#f1f5f9',
-                   tickprefix=('€' if lang != 'de' else ''),
-                   ticksuffix=(' €' if lang == 'de' else ''),
+                   tickprefix=cu.money_affixes(lang)[0],
+                   ticksuffix=cu.money_affixes(lang)[1],
                    separatethousands=True),
         hovermode='x unified',
     )
@@ -372,7 +372,7 @@ def _make_mc_figure(paths, average_df, lang="de", outcomes=None):
     their money and one for the runs that ran dry: 500 individual traces
     would crawl in the browser and flood the legend.
     """
-    eur_hover = "%{y:,.0f} €" if lang == "de" else "€%{y:,.0f}"
+    eur_hover = cu.plotly_money(lang)
     years = average_df['Year'].tolist()
     dry_flags = _dry_flags(paths, outcomes)
 
@@ -445,7 +445,7 @@ def _make_mc_figure(paths, average_df, lang="de", outcomes=None):
 def _make_figure(df, lang="de"):
     """Build the projection chart (levels + cumulative flows, one axis)."""
     # NOT an f-string: single braces must reach Plotly as the template.
-    eur_hover = "%{y:,.0f} €" if lang == "de" else "€%{y:,.0f}"
+    eur_hover = cu.plotly_money(lang)
     fig = go.Figure()
     for col in ['Portfolio Value', 'Growth', 'Deposits', 'Withdrawals', 'Taxes Paid', 'Ending Value', 'Cost Basis']:
         if col not in df.columns:

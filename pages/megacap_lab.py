@@ -97,7 +97,7 @@ def strategy_label(params, lang):
 
 # ── formatting ───────────────────────────────────────────────────────────────
 def _usd(v, lang):
-    return ("$" + cu.fmt_num(v, lang, 0)) if lang != "de" else (cu.fmt_num(v, lang, 0) + " $")
+    return cu.fmt_eur(v, lang, 0, symbol="$")
 
 
 def _pct(v, lang, decimals=1, signed=False):
@@ -125,12 +125,12 @@ def growth_figure(res, lang, log_scale=False):
     x = [m + "-01" for m in months]
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=x, y=res["strategy"], name=strategy_label(res["params"], lang),
-                             line=dict(color=STRATEGY_COLOR, width=2.2), hovertemplate="%{y:,.0f} $<extra></extra>"))
+                             line=dict(color=STRATEGY_COLOR, width=2.2), hovertemplate=cu.plotly_money(lang, "$") + "<extra></extra>"))
     fig.add_trace(go.Scatter(x=x, y=res["benchmark"], name=t("ml.legend_sp500", lang),
-                             line=dict(color=BENCH_COLOR, width=2.2), hovertemplate="%{y:,.0f} $<extra></extra>"))
+                             line=dict(color=BENCH_COLOR, width=2.2), hovertemplate=cu.plotly_money(lang, "$") + "<extra></extra>"))
     fig.update_layout(**_base_layout(lang, height=380))
-    fig.update_yaxes(type="log" if log_scale else "linear", tickprefix="$" if lang != "de" else "",
-                     ticksuffix=" $" if lang == "de" else "", separatethousands=True)
+    fig.update_yaxes(type="log" if log_scale else "linear", tickprefix=cu.money_affixes(lang, "$")[0],
+                     ticksuffix=cu.money_affixes(lang, "$")[1], separatethousands=True)
     fig.update_xaxes(dtick="M24", tickformat="%Y")
     return fig
 
@@ -140,11 +140,11 @@ def yearly_figure(res, lang):
     labels = [y["year"] for y in yrs]
     fig = go.Figure()
     fig.add_trace(go.Bar(x=labels, y=[y["strategy"] * 100 for y in yrs], name=strategy_label(res["params"], lang),
-                         marker_color=STRATEGY_COLOR, hovertemplate="%{y:.1f}%<extra></extra>"))
+                         marker_color=STRATEGY_COLOR, hovertemplate="%{y:.1f}" + cu.pct_suffix(lang) + "<extra></extra>"))
     fig.add_trace(go.Bar(x=labels, y=[y["benchmark"] * 100 for y in yrs], name=t("ml.legend_sp500", lang),
-                         marker_color=BENCH_COLOR, hovertemplate="%{y:.1f}%<extra></extra>"))
+                         marker_color=BENCH_COLOR, hovertemplate="%{y:.1f}" + cu.pct_suffix(lang) + "<extra></extra>"))
     fig.update_layout(**_base_layout(lang, height=300, barmode="group", bargap=0.25))
-    fig.update_yaxes(ticksuffix="%")
+    fig.update_yaxes(ticksuffix=cu.pct_suffix(lang))
     return fig
 
 
@@ -154,14 +154,14 @@ def rolling_figure(res, lang):
     if roll:
         x = [m + "-01" for m in roll["months"]]
         fig.add_trace(go.Scatter(x=x, y=[v * 100 for v in roll["strategy"]], name=strategy_label(res["params"], lang),
-                                 line=dict(color=STRATEGY_COLOR, width=2), hovertemplate="%{y:.1f}%<extra></extra>"))
+                                 line=dict(color=STRATEGY_COLOR, width=2), hovertemplate="%{y:.1f}" + cu.pct_suffix(lang) + "<extra></extra>"))
         fig.add_trace(go.Scatter(x=x, y=[v * 100 for v in roll["benchmark"]], name=t("ml.legend_sp500", lang),
-                                 line=dict(color=BENCH_COLOR, width=2), hovertemplate="%{y:.1f}%<extra></extra>"))
+                                 line=dict(color=BENCH_COLOR, width=2), hovertemplate="%{y:.1f}" + cu.pct_suffix(lang) + "<extra></extra>"))
         fig.update_xaxes(dtick="M24", tickformat="%Y")
     else:
         fig.add_annotation(text=t("ml.rolling_short", lang), showarrow=False, font=dict(color=MUTED))
     fig.update_layout(**_base_layout(lang, height=300))
-    fig.update_yaxes(ticksuffix="%")
+    fig.update_yaxes(ticksuffix=cu.pct_suffix(lang))
     return fig
 
 
@@ -175,7 +175,7 @@ def timeline_figure(res, lang):
         z=z, x=[m + "-01" for m in months], y=labels,
         colorscale=[[0, "#dbe4ff"], [1, "#1e3a8a"]], showscale=True,
         colorbar=dict(title=t("ml.weight_pct", lang), thickness=10, len=0.5),
-        hovertemplate="%{y}<br>%{x|%b %Y}: %{z:.1f}%<extra></extra>", hoverongaps=False, xgap=1, ygap=1,
+        hovertemplate="%{y}<br>%{x|%b %Y}: %{z:.1f}" + cu.pct_suffix(lang) + "<extra></extra>", hoverongaps=False, xgap=1, ygap=1,
     ))
     fig.update_layout(**_base_layout(lang, height=max(320, 16 * len(labels) + 80), hovermode="closest",
                                      margin=dict(l=10, r=10, t=10, b=10)))
@@ -299,19 +299,19 @@ def results_block(res, lang, log_scale=False):
                       dbc.Checklist(id="ml-log-scale", options=[{"label": t("ml.log_scale", lang), "value": "log"}],
                                     value=["log"] if log_scale else [], switch=True, className="ml-switch")],
                      className="d-flex justify-content-between align-items-center flex-wrap"),
-            dcc.Graph(id="ml-growth-fig", figure=growth_figure(res, lang, log_scale), config={"displayModeBar": False}),
+            dcc.Graph(id="ml-growth-fig", figure=growth_figure(res, lang, log_scale), config=cu.graph_config(lang, displayModeBar=False)),
         ], className="ml-card"),
         dbc.Row([
             dbc.Col(html.Div([html.H4(t("ml.yearly_title", lang), className="ml-h4"),
-                              dcc.Graph(figure=yearly_figure(res, lang), config={"displayModeBar": False})], className="ml-card"), lg=6),
+                              dcc.Graph(figure=yearly_figure(res, lang), config=cu.graph_config(lang, displayModeBar=False))], className="ml-card"), lg=6),
             dbc.Col(html.Div([html.H4(t("ml.rolling_title", lang), className="ml-h4"),
                               html.P(t("ml.rolling_hint", lang), className="text-muted small"),
-                              dcc.Graph(figure=rolling_figure(res, lang), config={"displayModeBar": False})], className="ml-card"), lg=6),
+                              dcc.Graph(figure=rolling_figure(res, lang), config=cu.graph_config(lang, displayModeBar=False))], className="ml-card"), lg=6),
         ], className="g-3"),
         html.Div([
             html.H4(t("ml.timeline_title", lang), className="ml-h4"),
             html.P(t("ml.timeline_hint", lang), className="text-muted small"),
-            dcc.Graph(figure=timeline_figure(res, lang), config={"displayModeBar": False}),
+            dcc.Graph(figure=timeline_figure(res, lang), config=cu.graph_config(lang, displayModeBar=False)),
         ], className="ml-card"),
         dbc.Row([
             dbc.Col(html.Div(holdings_table(res, lang), className="ml-card"), lg=5),

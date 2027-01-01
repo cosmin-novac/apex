@@ -573,7 +573,7 @@ def layout(lang="en"):
                                 dcc.DatePickerSingle(
                                     id="input-starting-date",
                                     date='2018-01-01',
-                                    display_format="DD/MM/YYYY",
+                                    display_format=date_picker_format(lang),
                                     className="compact-date"
                                 ),
                             ], width=6),
@@ -642,8 +642,8 @@ def layout(lang="en"):
                         id="loading-graph",
                         type="circle",
                         children=dcc.Graph(id='backtesting-graph', className="chart-container",
-                                            config={"displayModeBar": False, "displaylogo": False,
-                                                    "responsive": True}),
+                                            config=graph_config(lang, displayModeBar=False, displaylogo=False,
+                                                                responsive=True)),
                     ),
                 ], style={"padding": "0 4px 0 4px", "position": "relative"}),
             ], className="card-modern mb-3"),
@@ -1090,7 +1090,7 @@ def register_callbacks(app):
         # All three lines start on the same trading day.
         period = data_from(data, start_date)
         if period.empty:
-            last_day = data.index[-1].strftime("%d.%m.%Y" if lang == "de" else "%Y-%m-%d")
+            last_day = fmt_date(data.index[-1], lang)
             return [], [], _error_fig(t("bt.err_start_date", lang).format(date=last_day))
 
         # Run strategy

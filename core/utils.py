@@ -7,10 +7,47 @@ _scipy_find_peaks = None
 
 
 # ── Locale-aware number / currency formatting ────────────────────────────
-# Apex is German-first (Trade Republic users) but keeps an English UI mode.
-# German formatting uses "." for thousands and "," for decimals and writes the
-# Euro sign after the amount: "1.234,56 €". English keeps the familiar
-# "€1,234.56". Pass the active language ("de" or "en") to pick the style.
+# One entry per interface language, after the number formats Unicode publishes
+# for Germany, the US, Spain, France, Italy, the Netherlands, Poland and
+# Portugal (CLDR, the same source browsers use):
+#   decimal, group   the two separators
+#   min_group        digits before the decimal mark from which on they are
+#                    grouped (Spanish writes 1234,56 but 12.345,67)
+#   before, after    what stands around an amount, "¤" being the currency sign
+#   percent          what follows a percentage
+#   date             numeric date for strftime, date_picker the same for Dash
+#   months           short month names, where %b must not stay English
+_NB = "\u00a0"    # no-break space
+_NNB = "\u202f"   # narrow no-break space, groups digits in French
+
+
+def _locale(decimal, group, min_group, before, after, percent, date, date_picker, months=None):
+    return {"decimal": decimal, "group": group, "min_group": min_group, "before": before,
+            "after": after, "percent": percent, "date": date, "date_picker": date_picker,
+            "months": months.split() if months else None}
+
+
+_LOCALES = {
+    "de": _locale(",", ".", 4, "", " ¤", " %", "%d.%m.%Y", "DD/MM/YYYY"),
+    "en": _locale(".", ",", 4, "¤", "", "%", "%Y-%m-%d", "DD/MM/YYYY"),
+    "es": _locale(",", ".", 5, "", _NB + "¤", _NB + "%", "%d/%m/%Y", "DD/MM/YYYY",
+                  "ene feb mar abr may jun jul ago sept oct nov dic"),
+    "fr": _locale(",", _NNB, 4, "", _NB + "¤", _NB + "%", "%d/%m/%Y", "DD/MM/YYYY",
+                  "janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc."),
+    "it": _locale(",", ".", 5, "", _NB + "¤", "%", "%d/%m/%Y", "DD/MM/YYYY",
+                  "gen feb mar apr mag giu lug ago set ott nov dic"),
+    "nl": _locale(",", ".", 4, "¤" + _NB, "", "%", "%d-%m-%Y", "DD-MM-YYYY",
+                  "jan feb mrt apr mei jun jul aug sep okt nov dec"),
+    "pl": _locale(",", _NB, 5, "", _NB + "¤", "%", "%d.%m.%Y", "DD.MM.YYYY",
+                  "sty lut mar kwi maj cze lip sie wrz paź lis gru"),
+    "pt": _locale(",", _NB, 5, "", _NB + "¤", "%", "%d/%m/%Y", "DD/MM/YYYY",
+                  "jan. fev. mar. abr. mai. jun. jul. ago. set. out. nov. dez."),
+}
+
+
+def _loc(lang):
+    return _LOCALES.get(lang, _LOCALES["en"])
+
 
 def _to_float(value):
     try:
@@ -24,24 +61,36 @@ def fmt_num(value, lang="de", decimals=2):
     num = _to_float(value)
     if num is None:
         return str(value)
+    loc = _loc(lang)
     s = f"{num:,.{decimals}f}"  # always US-style first: 1,234.56
-    if lang == "de":
-        # Swap separators: 1,234.56 -> 1.234,56
-        s = s.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-    return s
+    whole, _, fraction = s.partition(".")
+    grouped = sum(ch.isdigit() for ch in whole) >= loc["min_group"]
+    whole = whole.replace(",", loc["group"] if grouped else "")
+    return whole + (loc["decimal"] + fraction if fraction else "")
 
 
-def fmt_eur(value, lang="de", decimals=2, signed=False):
-    """Format a value as Euros. de: '1.234,56 €'  en: '€1,234.56'."""
+def money_affixes(lang="de", symbol="€"):
+    """What stands before and after an amount: ("", " €") or ("€", "")."""
+    loc = _loc(lang)
+    return loc["before"].replace("¤", symbol), loc["after"].replace("¤", symbol)
+
+
+def fmt_eur(value, lang="de", decimals=2, signed=False, symbol="€"):
+    """Format an amount. de: '1.234,56 €'  en: '€1,234.56'  nl: '€ 1.234,56'."""
     num = _to_float(value)
     if num is None:
         return str(value)
-    sign = "+" if signed and num >= 0 else ""
-    body = fmt_num(abs(num) if num < 0 else num, lang, decimals)
-    neg = "-" if num < 0 else ""
-    if lang == "de":
-        return f"{sign}{neg}{body} €"
-    return f"{sign}{neg}€{body}"
+    sign = "-" if num < 0 else "+" if signed else ""
+    before, after = money_affixes(lang, symbol)
+    body = fmt_num(abs(num), lang, decimals)
+    if before.endswith(_NB):  # "€ -5,00": a spaced sign keeps the minus at the number
+        return f"{before}{sign}{body}{after}"
+    return f"{sign}{before}{body}{after}"
+
+
+def pct_suffix(lang="de"):
+    """What follows a percentage: " %" or "%"."""
+    return _loc(lang)["percent"]
 
 
 def fmt_pct(value, lang="de", decimals=2, signed=False):
@@ -50,17 +99,49 @@ def fmt_pct(value, lang="de", decimals=2, signed=False):
     if num is None:
         return str(value)
     sign = "+" if signed and num >= 0 else ""
-    body = fmt_num(num, lang, decimals)
-    return f"{sign}{body} %" if lang == "de" else f"{sign}{body}%"
+    return f"{sign}{fmt_num(num, lang, decimals)}{pct_suffix(lang)}"
+
+
+def fmt_date(value, lang="de", pattern=None):
+    """strftime with the short month names of the language.
+
+    Without a pattern the date is numeric: 31.12.2026, 31/12/2026, 31-12-2026.
+    """
+    loc = _loc(lang)
+    pattern = pattern or loc["date"]
+    if loc["months"]:
+        pattern = pattern.replace("%b", loc["months"][value.month - 1])
+    return value.strftime(pattern)
+
+
+def date_picker_format(lang="de"):
+    """display_format for a Dash date picker."""
+    return _loc(lang)["date_picker"]
+
+
+def plotly_money(lang="de", symbol="€", spec=",.0f"):
+    """An amount on the y axis as a Plotly hovertemplate."""
+    before, after = money_affixes(lang, symbol)
+    return f"{before}%{{y:{spec}}}{after}"
+
+
+def graph_config(lang="de", **config):
+    """dcc.Graph config with the month names of the language on date axes."""
+    months = _loc(lang)["months"]
+    if months:
+        config["locale"] = lang
+        config["locales"] = {lang: {"format": {"shortMonths": months}}}
+    return config
 
 
 def plotly_separators(lang="de"):
-    """Plotly layout.separators string: de -> ',.'  en -> '.,'.
+    """Plotly layout.separators string: '<decimal><thousands>'.
 
-    Plotly's format is '<decimal><thousands>', so German is ',.' (comma decimal,
-    dot thousands) and English is '.,'.
+    Plotly groups from four digits on and has no setting for languages that
+    start at five, so a chart says 1.234 where a Spanish text says 1234.
     """
-    return ",." if lang == "de" else ".,"
+    loc = _loc(lang)
+    return loc["decimal"] + loc["group"]
 
 
 def table_eur_format(lang="de"):
@@ -69,8 +150,7 @@ def table_eur_format(lang="de"):
     The browser formats the cells, so the table data stays numeric.
     """
     decimal, group = plotly_separators(lang)
-    symbol = ["", " €"] if lang == "de" else ["€", ""]
-    return {"locale": {"decimal": decimal, "group": group, "symbol": symbol},
+    return {"locale": {"decimal": decimal, "group": group, "symbol": list(money_affixes(lang))},
             "nully": "", "prefix": None, "specifier": "$,.2f"}
 
 
