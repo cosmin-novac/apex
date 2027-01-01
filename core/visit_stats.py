@@ -13,7 +13,7 @@ once for each day they came.
 Files in the stats directory:
   2026-12-26.salt   random bytes, today only
   2026-12-26.log    "<visitor> <page> <event>" per line, today only
-  totals.json       {"2026-12-25": {"visits": 3, "pages": {"compare": [2, 1]}}}
+  totals.json       {"2026-12-25": {"visits": 3, "used": 1, "pages": {"compare": [2, 1]}}}
 """
 
 import hashlib
@@ -77,15 +77,18 @@ def _read_lines(path: Path) -> set:
 
 
 def _summarise(lines) -> dict:
-    visitors, pages = set(), {}
+    visitors, users, pages = set(), set(), {}
     for line in lines:
         parts = line.split(" ")
         if len(parts) != 3 or parts[1] not in PAGES or parts[2] not in EVENTS:
             continue
         visitor, page, event = parts
         visitors.add(visitor)
+        if event == "use" and page != "home":
+            # A click on the home page only leads to another page.
+            users.add(visitor)
         pages.setdefault(page, [set(), set()])[EVENTS.index(event)].add(visitor)
-    return {"visits": len(visitors),
+    return {"visits": len(visitors), "used": len(users),
             "pages": {page: [len(opened | used), len(used)]
                       for page, (opened, used) in pages.items()}}
 
@@ -112,6 +115,18 @@ def _close_finished_days(directory: Path, day: str) -> None:
     for path in directory.glob("*.salt"):
         if path.stem < day:
             path.unlink(missing_ok=True)
+
+
+def used(day_totals: dict) -> int:
+    """How many people used Apex that day, out of one entry of daily_totals().
+
+    Days closed before this number existed only have it per page. Somebody who
+    used two pages is in there twice, so the highest page is what is certain.
+    """
+    if "used" in day_totals:
+        return day_totals["used"]
+    return max((counts[1] for page, counts in day_totals.get("pages", {}).items()
+                if page != "home"), default=0)
 
 
 def record(page: str, event: str, ip: str, user_agent: str) -> bool:

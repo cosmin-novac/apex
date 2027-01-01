@@ -32,9 +32,10 @@ _PAGE_NAMES = {
 
 _CSS = """
 :root { color-scheme: light; --page: #f6f6f5; --surface: #fff; --ink: #191919;
-  --muted: #666; --line: #e4e4e2; --bar: #257de0; }
+  --muted: #666; --line: #e4e4e2; --bar: #257de0;
+  --rest: #9dc8f7; }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #111;
-  --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #333; --bar: #338ced; } }
+  --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #333; --bar: #338ced; --rest: #0f4a96; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 16px/1.5 Inter, system-ui, sans-serif; }
@@ -45,6 +46,11 @@ h2 { font-size: 1rem; margin: 0 0 16px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
   padding: 20px; margin-bottom: 12px; }
 .tile span { display: block; color: var(--muted); font-size: .875rem; }
+.tile em { font-style: normal; color: var(--muted); font-size: .875rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -8px 0 16px; color: var(--muted);
+  font-size: .875rem; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+  border-radius: 2px; background: var(--bar); } .legend .rest { background: var(--rest); }
 .tile strong { font-size: 2rem; font-weight: 600; line-height: 1.2; }
 .plot { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; }
 .scale { position: relative; min-width: 1.5em; color: var(--muted); font-size: .75rem;
@@ -54,10 +60,12 @@ h2 { font-size: 1rem; margin: 0 0 16px; }
 .scale i { visibility: hidden; font-style: normal; }
 .days { display: flex; height: 160px; border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line); }
-.day { flex: 1; position: relative; display: flex; align-items: flex-end;
-  justify-content: center; outline: none; }
-.day b { width: calc(100% - 2px); max-width: 24px; background: var(--bar);
-  border-radius: 4px 4px 0 0; }
+.day { flex: 1; position: relative; display: flex; flex-direction: column;
+  align-items: center; justify-content: flex-end; outline: none; }
+.day b { width: calc(100% - 2px); max-width: 24px; background: var(--bar); }
+.day b.rest { background: var(--rest); }
+.day b.rest + b { box-shadow: inset 0 2px var(--surface); }
+.day b:first-child { border-radius: 4px 4px 0 0; }
 .day span { display: none; position: absolute; bottom: 100%; z-index: 1; margin-bottom: 4px;
   padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--surface);
   font-size: .8125rem; white-space: nowrap; }
@@ -132,27 +140,33 @@ def _dashboard(lang: str) -> Response:
     last = date.fromisoformat(visit_stats.today())
     days = [(last - timedelta(days=n)).isoformat() for n in range(29, -1, -1)]
     visits = [totals.get(day, {}).get("visits", 0) for day in days]
+    used = [visit_stats.used(totals.get(day, {})) for day in days]
+    estimated = [day for day in days if day in totals and "used" not in totals[day]]
 
     tiles = "".join(
-        f'<div class="card tile"><span>{tx(key)}</span><strong>{num(value)}</strong></div>'
-        for key, value in (("stats.today", visits[-1]), ("stats.last_7", sum(visits[-7:])),
-                           ("stats.last_30", sum(visits))))
+        f'<div class="card tile"><span>{tx(key)}</span><strong>{num(sum(used[-n:]))}</strong>'
+        f'<br><em>{tx("stats.of_visits").format(n=num(sum(visits[-n:])))}</em></div>'
+        for key, n in (("stats.today", 1), ("stats.last_7", 7), ("stats.last_30", 30)))
 
     top = max(visits) or 1
     bars = "".join(
-        f'<div class="day" tabindex="0"><b style="height:{100 * n / top:.1f}%"></b>'
-        f"<span>{_fmt_day(day, lang)}: {num(n)}</span></div>"
-        for day, n in zip(days, visits))
-    rows = "".join(f"<tr><td>{_fmt_day(day, lang)}</td><td>{num(n)}</td></tr>"
-                   for day, n in reversed(list(zip(days, visits))))
+        '<div class="day" tabindex="0">'
+        + (f'<b class="rest" style="height:{100 * (n - u) / top:.1f}%"></b>' if n > u else "")
+        + (f'<b style="height:{100 * u / top:.1f}%"></b>' if u else "")
+        + f'<span>{_fmt_day(day, lang)}: {tx("stats.tip").format(used=num(u), n=num(n))}</span></div>'
+        for day, n, u in zip(days, visits, used))
+    rows = "".join(f"<tr><td>{_fmt_day(day, lang)}</td><td>{num(u)}</td><td>{num(n)}</td></tr>"
+                   for day, n, u in reversed(list(zip(days, visits, used))))
+    legend = (f'<div class="legend"><span><i></i>{tx("stats.did_use")}</span>'
+              f'<span><i class="rest"></i>{tx("stats.only_opened")}</span></div>')
     chart = (
-        f'<section class="card"><h2>{tx("stats.per_day")}</h2><div class="plot">'
+        f'<section class="card"><h2>{tx("stats.per_day")}</h2>{legend}<div class="plot">'
         f'<div class="scale"><i>{num(top)}</i><span class="top">{num(top)}</span>'
         f'<span class="zero">0</span></div><div class="days">{bars}</div>'
         f'<div class="ends"><span>{_fmt_day(days[0], lang)}</span>'
         f"<span>{_fmt_day(days[-1], lang)}</span></div></div>"
         f'<details><summary>{tx("stats.table")}</summary><table><tr><th>{tx("stats.day")}</th>'
-        f'<th>{tx("stats.visitors")}</th></tr>{rows}</table></details></section>')
+        f'<th>{tx("stats.did_use")}</th><th>{tx("stats.visitors")}</th></tr>{rows}</table></details></section>')
 
     pages = []
     for page in visit_stats.PAGES:
@@ -171,6 +185,8 @@ def _dashboard(lang: str) -> Response:
 
     since = (tx("stats.since").format(date=_fmt_day(next(iter(totals)), lang))
              if totals else tx("stats.empty"))
+    if estimated:
+        since += " " + tx("stats.at_least").format(date=_fmt_day(estimated[-1], lang))
     # The operator's own visits would drown out everybody else's.
     skip = '<script>try{localStorage.setItem("apex.skipVisits","1")}catch(e){}</script>'
     return _document(f'<div class="tiles">{tiles}</div>{chart}{table}'
