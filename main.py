@@ -659,6 +659,29 @@ def _sync_state():
     return resp
 
 
+def _deployed_commit() -> str:
+    """The commit the deploy wrote into the package, empty when run locally."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "deployed_commit.txt"), encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+# Read once at start: the next deploy replaces the file while this process
+# still runs the old code.
+DEPLOYED_COMMIT = _deployed_commit()
+
+
+@server.route("/api/version")
+def _version():
+    """Which commit answers. The deploy waits here until the new one does."""
+    resp = jsonify({"commit": DEPLOYED_COMMIT})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 # robots.txt, sitemap.xml and llms.txt are generated from core/seo.py with the
 # canonical domain injected from APEX_CANONICAL_DOMAIN (no hardcoded host).
 register_seo_routes(server)

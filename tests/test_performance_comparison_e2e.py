@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from components import benchmark_data as bd
 from components import fx_rates
 from components import portfolio_history as ph
+from components import price_sources
 from components.performance_calc import calculate_twr_series
 from components.tr_api import TRConnection
 from pages import portfolio_analysis as pa
@@ -85,8 +86,10 @@ def yahoo(monkeypatch, tmp_path):
             closes = [prices[self.symbol]((TODAY - d.date()).days) for d in days]
             return pd.DataFrame({"Close": closes}, index=days.tz_localize("Europe/Berlin"))
 
-    for module in (ph, fx_rates, bd):
+    for module in (price_sources, fx_rates, bd):
         monkeypatch.setattr(module.yf, "Ticker", Ticker)
+    for search in ("_search_yahoo", "_ask_openfigi"):
+        monkeypatch.setattr(price_sources, search, lambda isin: [])
     for name in ("PRICE_CACHE_FILE", "PRICE_SOURCE_FILE", "ISIN_SYMBOL_CACHE_FILE"):
         monkeypatch.setattr(ph, name, tmp_path / name)
     monkeypatch.setattr(ph, "CACHE_DIR", tmp_path)

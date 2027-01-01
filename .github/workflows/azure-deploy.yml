@@ -7,34 +7,75 @@ on:
       - main
   workflow_dispatch:
 
-# One deployment at a time. Azure OneDeploy rejects a second concurrent
-# deployment with 409 Conflict, so merges landing seconds apart used to fail
-# each other's runs (and the 45s retry raced too). The running deploy always
-# finishes; the newest push waits its turn and any intermediate pending run
-# is superseded (shown as cancelled) — main's head still gets deployed.
-concurrency:
-  group: azure-deploy-production
-  cancel-in-progress: false
+# A deploy replaces the files of the running app and then starts it again. On
+# 2027-01-01 a second deploy began while Azure was still starting the app from
+# the first one: main.py was missing at that moment and the site went down.
+# Two rules prevent that:
+#   1. Merges within SETTLE_SECONDS of each other become one deploy (job settle).
+#   2. A deploy is finished only when the site answers with the new commit. The
+#      next one waits until then (group azure-deploy-production).
+env:
+  SITE: https://apexportfolio.de
+  SETTLE_SECONDS: 120
+  # Azure gives up on a start after 10 minutes and tries again.
+  START_SECONDS: 1500
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  settle:
     runs-on: ubuntu-latest
+    # A newer merge cancels the wait of the older one and starts its own.
+    concurrency:
+      group: azure-deploy-settle
+      cancel-in-progress: true
+    steps:
+      - name: Wait for further merges
+        if: github.event_name == 'push'
+        run: sleep "$SETTLE_SECONDS"
+
+  deploy:
+    needs: settle
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: azure-deploy-production
+      cancel-in-progress: false
 
     steps:
+      # The branch, not the commit of this run: merges that arrived while this
+      # run was waiting for its turn go out with it.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Check whether this commit is already live
+        id: live
+        run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          answer=$(curl -fsS --max-time 20 "$SITE/api/version" || true)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$answer" == *"\"$commit\""* ]]; then
+            echo "An earlier run already deployed $commit, nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python version
+        if: steps.live.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Create and start virtual environment and install dependencies
+        if: steps.live.outputs.skip != 'true'
         run: |
           python -m venv antenv
           source antenv/bin/activate
           pip install -r requirements.txt
 
       - name: Stage filtered deployment package
+        if: steps.live.outputs.skip != 'true'
         run: |
           mkdir -p .deploy-package
           rsync -av --delete \
@@ -42,8 +83,10 @@ jobs:
             --exclude='.deploy-package' \
             --exclude='antenv' \
             ./ ./.deploy-package/
+          echo '${{ steps.live.outputs.commit }}' > .deploy-package/deployed_commit.txt
 
       - name: 'Deploy to Azure Web App'
+        if: steps.live.outputs.skip != 'true'
         uses: azure/webapps-deploy@v3
         id: deploy-to-webapp
         continue-on-error: true
@@ -65,3 +108,7 @@ jobs:
           slot-name: 'Production'
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE }}
           package: ./.deploy-package
+
+      - name: Wait until the site answers with the new version
+        if: steps.live.outputs.skip != 'true'
+        run: bash tools/wait_for_version.sh "$SITE" '${{ steps.live.outputs.commit }}' "$START_SECONDS"
