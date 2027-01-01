@@ -3271,8 +3271,8 @@ def register_callbacks(app):
                 showlegend=False,
                 xaxis=dict(
                     showgrid=False,
-                    tickformat="%b %Y" if selected_range in ["max", "1y", "3y", "5y"] else "%d %b",
-                    hoverformat="%d %b %Y",
+                    tickformat="%b %Y" if selected_range in ["max", "1y", "3y", "5y"] else cu.plotly_day(lang),
+                    hoverformat=cu.plotly_day(lang) + " %Y",
                     showline=True,
                     linecolor="rgba(148, 163, 184, 0.35)",
                     ticks="outside",

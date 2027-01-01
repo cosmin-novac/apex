@@ -125,3 +125,50 @@ def test_every_page_builds(lang):
 
     for key, build, _paths in main._PAGES:
         assert build(lang) is not None, key
+
+
+def _chart_words(figure):
+    layout = figure.layout
+    return {layout.xaxis.title.text, layout.yaxis.title.text, *(trace.name for trace in figure.data)}
+
+
+@pytest.mark.parametrize("lang", list(LANGUAGES))
+def test_the_price_chart_speaks_the_language(lang):
+    import pandas as pd
+    from pages.backtesting_sim import _price_fig
+
+    data = pd.DataFrame({"price": [1234.5, 2345.6]}, index=pd.to_datetime(["2026-01-01", "2026-01-02"]))
+    figure = _price_fig("Bitcoin", data, lang=lang)
+    assert _chart_words(figure) == {t("bt.date", lang), t("bt.price", lang), f"Bitcoin: {t('bt.price', lang)}"}
+    assert figure.layout.separators == cu.plotly_separators(lang)
+    assert list(figure.data[0].y) == [1234.5, 2345.6]
+
+
+def test_date_axes_have_the_month_names_of_the_language():
+    def months(lang):
+        return cu.graph_config(lang)["locales"][lang]["format"]["shortMonths"]
+
+    assert "locales" not in cu.graph_config("en")       # Plotly's own
+    assert months("de")[2] == "Mär" and months("de")[11] == "Dez"
+    assert months("fr")[1] == "févr."
+    assert all(len(months(lang)) == 12 for lang in LANGUAGES if lang != "en")
+
+
+@pytest.mark.parametrize("lang", list(LANGUAGES))
+def test_the_risk_band_charts_speak_the_language(monkeypatch, lang):
+    import dash
+    from pages import riskbands
+
+    app, found = dash.Dash(__name__, suppress_callback_exceptions=True), {}
+    monkeypatch.setattr(app, "callback", lambda *a, **k: lambda f: found.setdefault(f.__name__, f))
+    riskbands.register_callbacks(app)
+    lines, _rows, _totals, heatmap = found["update_scenarios"](
+        *riskbands.default_stop_loss_prices, *riskbands.default_probabilities,
+        *riskbands.default_percentage_pushed_list, lang)
+    assert lines.layout.title.text == t("rb.chart_title", lang)
+    assert lines.layout.xaxis.title.text == t("rb.xaxis", lang)
+    assert lines.layout.yaxis.ticktext[0] == cu.fmt_eur(79_000, lang, symbol="$")
+    assert heatmap.layout.xaxis.title.text == t("rb.push_pct", lang)
+    # Only band 1: the whole coin is sold at 79,000 at the end.
+    single = next(trace for trace in lines.data if len(trace.x) == 1)
+    assert t("rb.sold_total", lang).format(usd=cu.fmt_eur(79_000, lang, symbol="$")) in single.text[0]

@@ -20,6 +20,8 @@ _scipy_find_peaks = None
 _NB = "\u00a0"    # no-break space
 _NNB = "\u202f"   # narrow no-break space, groups digits in French
 
+_CHART_MONTHS_DE = "Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez".split()
+
 
 def _locale(decimal, group, min_group, before, after, percent, date, date_picker, months=None):
     return {"decimal": decimal, "group": group, "min_group": min_group, "before": before,
@@ -126,19 +128,36 @@ def plotly_money(lang="de", symbol="€", spec=",.0f"):
 
 
 def graph_config(lang="de", **config):
-    """dcc.Graph config with the month names of the language on date axes."""
-    months = _loc(lang)["months"]
-    if months:
+    """dcc.Graph config with the dates of the language on axes and in tooltips.
+
+    English is what Plotly writes by itself.
+    """
+    if lang in _LOCALES and lang != "en":
         config["locale"] = lang
-        config["locales"] = {lang: {"format": {"shortMonths": months}}}
+        config["locales"] = {lang: {"format": {
+            "shortMonths": _loc(lang)["months"] or _CHART_MONTHS_DE,
+            "month": "%b %Y",
+            "dayMonth": plotly_day(lang, "%-d"),
+            "dayMonthYear": plotly_day(lang, "%-d") + " %Y",
+        }}}
     return config
+
+
+def plotly_day(lang="de", day="%d"):
+    """Day and short month for a date axis: 04. Jan in German, 04 Jan elsewhere."""
+    return day + (". %b" if lang == "de" else " %b")
+
+
+def plotly_separate_thousands(lang="de"):
+    """Axis setting: group four digits too, or leave 1234 as the language does."""
+    return _loc(lang)["min_group"] == 4
 
 
 def plotly_separators(lang="de"):
     """Plotly layout.separators string: '<decimal><thousands>'.
 
-    Plotly groups from four digits on and has no setting for languages that
-    start at five, so a chart says 1.234 where a Spanish text says 1234.
+    Plotly groups from four digits on in its tooltips. For languages that start
+    at five, assets/chart_numbers.js takes the separator out again.
     """
     loc = _loc(lang)
     return loc["decimal"] + loc["group"]

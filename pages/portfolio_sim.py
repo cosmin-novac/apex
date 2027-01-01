@@ -345,7 +345,7 @@ def _apply_layout(fig, lang):
         yaxis=dict(title=t("ps.amount_eur", lang), showgrid=True, gridcolor='#f1f5f9',
                    tickprefix=cu.money_affixes(lang)[0],
                    ticksuffix=cu.money_affixes(lang)[1],
-                   separatethousands=True),
+                   separatethousands=cu.plotly_separate_thousands(lang)),
         hovermode='x unified',
     )
     return fig

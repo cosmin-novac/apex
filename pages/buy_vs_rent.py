@@ -150,7 +150,7 @@ def _figure(r, lang):
         yaxis=dict(title=t("br.net_worth", lang), showgrid=True, gridcolor="#f1f5f9",
                    zeroline=True, zerolinecolor="#e2e8f0",
                    tickprefix=cu.money_affixes(lang)[0],
-                   ticksuffix=cu.money_affixes(lang)[1], separatethousands=True),
+                   ticksuffix=cu.money_affixes(lang)[1], separatethousands=cu.plotly_separate_thousands(lang)),
         hovermode="x unified",
     )
     return fig

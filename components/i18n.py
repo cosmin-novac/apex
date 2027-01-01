@@ -522,6 +522,11 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "rb.total_sum":             {"en": "TOTAL SUM: ${val}",         "de": "GESAMTSUMME: ${val}"},
     "rb.total_sum_prob":        {"en": "TOTAL SUM X PROBABILITY: ${val}",
                                  "de": "GESAMTSUMME × WAHRSCHEINLICHKEIT: ${val}"},
+    "rb.step_n":             {"en": "Step {n}", "de": "Schritt {n}"},
+    "rb.probability":        {"en": "Probability", "de": "Wahrscheinlichkeit"},
+    "rb.sold_step":          {"en": "{step}: {btc} BTC from {band} sold for {usd}", "de": "{step}: {btc} BTC aus {band} für {usd} verkauft"},
+    "rb.sold_end":           {"en": "At the end: {btc} BTC sold for {usd}", "de": "Am Ende: {btc} BTC für {usd} verkauft"},
+    "rb.sold_total":         {"en": "Sold in total: {usd}", "de": "Insgesamt verkauft: {usd}"},
     "rb.push_pct":              {"en": "Push %",                    "de": "Push %"},
     "rb.prob_spread":           {"en": "Prob. Spread",              "de": "Wahrsch.-Verteilung"},
 

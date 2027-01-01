@@ -130,7 +130,7 @@ def growth_figure(res, lang, log_scale=False):
                              line=dict(color=BENCH_COLOR, width=2.2), hovertemplate=cu.plotly_money(lang, "$") + "<extra></extra>"))
     fig.update_layout(**_base_layout(lang, height=380))
     fig.update_yaxes(type="log" if log_scale else "linear", tickprefix=cu.money_affixes(lang, "$")[0],
-                     ticksuffix=cu.money_affixes(lang, "$")[1], separatethousands=True)
+                     ticksuffix=cu.money_affixes(lang, "$")[1], separatethousands=cu.plotly_separate_thousands(lang))
     fig.update_xaxes(dtick="M24", tickformat="%Y")
     return fig
 
