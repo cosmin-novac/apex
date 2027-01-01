@@ -38,8 +38,6 @@ body.theme-night .param-addon {
     border-color: var(--input-border) !important;
     color: var(--text-secondary) !important;
 }
-/* The rule box is written like text, without a frame around it. */
-body.theme-night .main-content textarea.ghost-input { background: none !important; }
 body.theme-night .main-content textarea.cond-code {
     background: var(--content-bg) !important;
     color: var(--text-soft) !important;

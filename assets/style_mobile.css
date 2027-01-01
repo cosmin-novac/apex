@@ -59,7 +59,7 @@
         height: 40px !important;
         padding: 0 9px !important;
     }
-    .main-content textarea.ghost-input,
+    .modal textarea.rule-field,
     .main-content textarea.cond-code { font-size: 1rem !important; }
     .main-content .dash-dropdown .Select-control {
         height: 40px !important;
@@ -204,7 +204,6 @@
     .rules-header-right .info-btn { padding: 6px 9px !important; font-size: 1rem; }
     .rules-header-right .info-btn:first-child { margin-left: -9px; }
     .run-backtest-btn { margin-left: auto; padding: 9px 14px; }
-    .ghost-spark { width: 18px; padding-top: 3px; }
     .cond-code-toggle { padding: 4px 0; }
 
     /* ── The real cost ── */
