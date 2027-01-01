@@ -246,6 +246,13 @@ body.theme-night .pcmp-row-portfolio .pcmp-asset { background-color: #1e2547; }
 body.theme-night .pcmp-na { color: #8391a7; }
 body.theme-night .pcmp-table tbody tr:hover td { filter: brightness(1.1); }
 
+body.theme-night .calc-details,
+body.theme-night .calc-table th { color: var(--text-secondary); }
+body.theme-night .calc-details summary { color: var(--primary-text); }
+body.theme-night .calc-body h6 { color: var(--text-primary); }
+body.theme-night .calc-table th,
+body.theme-night .calc-table td { border-color: var(--border-color); }
+
 /* ── Portfolio analysis ── */
 body.theme-night .chart-chip { color: var(--text-soft); }
 body.theme-night .chart-chip[style*="#4a3aa7"] { --chip: #9b8cf5 !important; }

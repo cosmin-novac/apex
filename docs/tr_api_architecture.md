@@ -85,9 +85,11 @@ All cached data is stored in `~/.pytr/` directory:
 | `portfolio_cache.json` | Complete portfolio snapshot + positionHistories + cachedSeries | `tr_api.py` | `portfolio_analysis.py` |
 | `transactions_cache.json` | Full transaction history (for delta loading) | `tr_api.py` | `tr_api.py` |
 | `instrument_cache.json` | ISIN → name/type/imageId mapping | `tr_api.py` | `tr_api.py` |
-| `price_cache.json` | Historical prices: `{isin: {date: price}}` | `portfolio_history.py` | `portfolio_history.py` |
+| `price_cache_eur.json` | Historical prices: `{isin: {date: price}}` | `portfolio_history.py` | `portfolio_history.py` |
 | `isin_symbol_cache.json` | ISIN → Yahoo ticker mapping | `portfolio_history.py` | `portfolio_history.py` |
-| `benchmark_cache.json` | Benchmark index prices | `benchmark_data.py` | `portfolio_analysis.py` |
+| `benchmark_cache_eur.json` | Benchmark index prices | `benchmark_data.py` | `portfolio_analysis.py` |
+| `price_sources.json` | `{isin: {source, symbol, currency}}` of the daily closes | `portfolio_history.py` | `portfolio_history.py` |
+| `fx_cache.json` | Daily exchange rates: `{currency: {date: units per euro}}` | `fx_rates.py` | `fx_rates.py` |
 
 ### 2.2 Delta Loading Architecture
 
@@ -102,7 +104,7 @@ All cached data is stored in `~/.pytr/` directory:
 
 **Price Delta Loading** (`portfolio_history.py`):
 ```
-1. For each ISIN, check price_cache.json
+1. For each ISIN, check price_cache_eur.json
 2. Identify which dates are missing
 3. Group missing dates into ranges (max 30-day gaps)
 4. Fetch only missing ranges from Yahoo

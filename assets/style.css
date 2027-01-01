@@ -4197,6 +4197,21 @@ button.btn::-moz-focus-inner {
     line-height: 1.5;
 }
 
+/* What the comparison was calculated with, folded in below the table */
+.calc-details { margin: 10px 2px 0; font-size: 0.8rem; color: #475569; }
+.calc-details summary { cursor: pointer; font-weight: 600; color: #4f46e5; padding: 6px 0; }
+.calc-body h6 { font-size: 0.8rem; font-weight: 650; margin: 14px 0 4px; color: #1e293b; }
+.calc-body p { margin: 0 0 6px; line-height: 1.5; }
+.calc-table { border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.calc-table th,
+.calc-table td {
+    text-align: left;
+    padding: 5px 18px 5px 0;
+    border-bottom: 1px solid #f1f5f9;
+    white-space: nowrap;
+}
+.calc-table th { font-weight: 600; color: #64748b; }
+
 /* ── Investment Simulator: paired inputs ─────────────────────────────
    Side by side at every width, so the form stays short enough to fit a
    normal screen without scrolling. */

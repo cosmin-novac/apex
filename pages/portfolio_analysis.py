@@ -17,6 +17,7 @@ from pathlib import Path
 import json
 import logging
 import threading
+import bisect
 import math
 import re
 import time
@@ -27,8 +28,11 @@ _log = logging.getLogger(__name__)
 # Import the TR connector component
 from components.tr_connector import create_tr_connector_card, register_tr_callbacks
 from components.tr_api import fetch_all_data, is_connected, reconnect, drop_connection
-from components.benchmark_data import get_benchmark_data, data_version, BENCHMARKS
-from components.portfolio_history import extract_isin_from_icon
+from components import fx_rates
+from components.benchmark_data import get_benchmark_data, data_version, series_info, BENCHMARKS
+from components.performance_calc import window_returns, year_start_index
+from components.portfolio_history import (
+    END_SUBTITLES, extract_isin_from_icon, fill_missing_shares, in_spans, share_ledger)
 from components.i18n import t, get_lang
 from components import auth
 from core import utils as cu
@@ -326,14 +330,28 @@ def range_label(selected_range, lang):
     return r.upper()
 
 
-def position_range_pl(price_history, quantity, start_date):
+def _position_trades(position, transactions, prices):
+    """The trades of one holding in today's shares, [date, shares, amount]."""
+    days = sorted(prices)
+
+    def price_on(day):
+        at = bisect.bisect_right(days, day) - 1
+        return prices[days[max(at, 0)]] if days else None
+
+    return fill_missing_shares(
+        share_ledger(transactions, get_position_asset_class(position) == "bond"),
+        float(position.get("quantity") or 0), price_on)
+
+
+def position_range_pl(price_history, quantity, start_date, trades=None, stale_spans=None):
     """(P&L €, P&L %) of the current holding over the selected window.
 
-    Price-based: quantity × (last price − price at the window start). A
-    position first priced inside the window (bought there) measures from its
-    first price, i.e. since purchase. Returns (None, None) when there is no
-    usable price history. The table shows a dash instead of silently falling
-    back to the all-time number under a range-labeled column."""
+    Shares held since before the window count from the price at its start,
+    shares bought inside it from what they cost. Sales take the shares bought
+    first, as Trade Republic does. Without ``trades`` all shares count as held
+    since the start of the window. Returns (None, None) when there is no
+    usable price for the start. The table shows a dash instead of silently
+    falling back to the all-time number under a range-labeled column."""
     points = price_history or []
     if not points or not quantity:
         return None, None
@@ -349,9 +367,33 @@ def position_range_pl(price_history, quantity, start_date):
         p_start = points[0].get("price")
     if not p_now or not p_start or p_start <= 0:
         return None, None
-    pl = quantity * (p_now - p_start)
-    pct = (p_now / p_start - 1) * 100
-    return round(pl, 2), round(pct, 2)
+
+    lots = []                                   # [date, shares, price paid]
+    for day, shares, amount in trades or []:
+        if shares > 0:
+            lots.append([day, shares, amount / shares])
+            continue
+        sold = -shares
+        while sold > 0 and lots:
+            taken = min(sold, lots[0][1])
+            lots[0][1] -= taken
+            sold -= taken
+            if lots[0][1] <= 1e-9:
+                lots.pop(0)
+    held = sum(lot[1] for lot in lots)
+    if held <= 0:
+        lots, held = [["", quantity, p_start]], quantity
+    # A split that was never booked: same money, other number of shares.
+    fit = quantity / held
+    before = [lot for lot in lots if lot[0] <= start_str]
+    if before and in_spans(start_str, stale_spans):
+        return None, None
+    basis = (sum(lot[1] for lot in before) * fit * p_start
+             + sum(lot[1] * lot[2] for lot in lots if lot[0] > start_str))
+    if basis <= 0:
+        return None, None
+    pl = quantity * p_now - basis
+    return round(pl, 2), round(pl / basis * 100, 2)
 
 
 # Words that name an activity in a transaction title. Whole words only: the
@@ -392,7 +434,7 @@ def activity_kind(title, subtitle):
         return "interest"
     if s == "gesendet":
         return "withdrawal"
-    if "steuer" in s:
+    if "steuer" in s or s == "vorabpauschale":
         return "tax"
     if "gebühr" in s:
         return "fee"
@@ -471,6 +513,13 @@ def realized_profits(transactions):
         subtitle = txn.get("subtitle") or ""
         isin = txn_isin(txn)
         shares = parse_amount(txn.get("shares"))
+        if isin and subtitle in END_SUBTITLES:
+            # Expired or repaid: what came in, minus everything it had cost.
+            position = held.pop(isin, None)
+            if position and position[0] > 0:
+                result.append((str(txn.get("timestamp") or "")[:10],
+                               abs(parse_amount(txn.get("amount"))) - position[1]))
+            continue
         if not isin or shares <= 0:
             continue
         if subtitle in _EXCHANGE_SUBTITLES:
@@ -496,26 +545,17 @@ def realized_profits(transactions):
     return result
 
 
-def _holding_steps(position, transactions):
+def _holding_steps(position, transactions, prices):
     """(date, shares held, capital put in) after every trade in a position.
 
     None when the trades do not add up to the shares held today, for example
     after a transfer from another bank.
     """
     steps, shares, capital = [], 0.0, 0.0
-    for txn in sorted(transactions, key=lambda x: str(x.get("timestamp") or "")):
-        count = parse_amount(txn.get("shares"))
-        amount = abs(parse_amount(txn.get("amount")))
-        kind = activity_kind("", txn.get("subtitle"))
-        if count <= 0:
-            continue
-        if kind in ("buy", "savings_plan"):
-            shares, capital = shares + count, capital + amount
-        elif kind == "sell":
-            shares, capital = shares - count, capital - amount
-        else:
-            continue
-        steps.append((str(txn.get("timestamp") or "")[:10], shares, capital))
+    for day, count, amount in _position_trades(position, transactions, prices):
+        shares += count
+        capital += amount if count > 0 else -amount
+        steps.append((day, shares, capital))
     quantity = float(position.get("quantity") or 0)
     if not steps or quantity <= 0 or abs(shares - quantity) > 0.01 * quantity:
         return None
@@ -542,7 +582,7 @@ def build_filtered_history(positions, position_histories, selected_classes, tran
                   if p.get("date") and (p.get("price") or 0) > 0}
         if get_position_asset_class(pos) not in selected_classes or not prices:
             continue
-        steps = _holding_steps(pos, by_isin.get(isin, []))
+        steps = _holding_steps(pos, by_isin.get(isin, []), prices)
         if steps is None:
             quantity = float(pos.get("quantity") or 0)
             cost = pos.get("invested")
@@ -566,19 +606,6 @@ def build_filtered_history(positions, position_histories, selected_classes, tran
         capital += held["capital"]
     return [{"date": day, "value": float(value[day]), "invested": float(capital[day])}
             for day in days if value[day] > 0]
-
-
-def year_start_index(dates, year):
-    """Position of the last value before ``year``, the base of a YTD return.
-
-    1 January itself counts as such a value: markets are closed, so a daily
-    series repeats the last close of December there. A series that starts
-    later in the year uses its first value. None if there is no value at all.
-    """
-    if not len(dates):
-        return None
-    before = int((pd.to_datetime(pd.Series(list(dates))) <= datetime(year, 1, 1)).sum())
-    return max(0, before - 1)
 
 
 # Timeframe pill-bar constants (shared between layout and callbacks)
@@ -627,6 +654,92 @@ _BENCHMARK_COLORS = {
     "BTC-EUR": BENCHMARKS["BTC-EUR"]["color"],
     "4GLD.DE": BENCHMARKS["4GLD.DE"]["color"],
 }
+
+
+def calculation_details(data, windows, last_date, last_closes, lang):
+    """What the comparison was calculated with, folded in below the table.
+
+    Only what is already held is shown, nothing is fetched for it.
+    """
+    portfolio = data.get("data") or {}
+
+    def day(value):
+        return pd.Timestamp(value).strftime("%d.%m.%Y" if lang == "de" else "%d %b %Y") \
+            if value is not None else "-"
+
+    def table(headers, rows):
+        return html.Div(html.Table([
+            html.Thead(html.Tr([html.Th(h) for h in headers])),
+            html.Tbody([html.Tr([html.Td(c) for c in row]) for row in rows]),
+        ], className="calc-table"), className="pcmp-wrap")
+
+    # ── Where each security's prices come from ──
+    histories = portfolio.get("positionHistories") or {}
+    securities, currencies = [], []
+    for pos in sorted(portfolio.get("positions") or [],
+                      key=lambda p: p.get("value") or 0, reverse=True):
+        held = histories.get(pos.get("isin")) or {}
+        source = held.get("priceSource")
+        if not source:
+            continue
+        currency = fx_rates.main_currency(source.get("currency") or "EUR")[0]
+        currencies.append(currency)
+        label = {"yahoo": f"Yahoo Finance ({source.get('symbol')})",
+                 "coingecko": f"CoinGecko ({source.get('symbol')})"}.get(
+                     source.get("source"), t("pa.calc_trades_only", lang))
+        securities.append([pos.get("name") or pos.get("isin"), label, currency,
+                           day(held.get("lastClose"))])
+
+    # ── The indices ──
+    with_dividends = {True: "pa.calc_div_yes", False: "pa.calc_div_no", None: "pa.calc_div_none"}
+    indices = []
+    for symbol, last_close in last_closes.items():
+        info = series_info(symbol)
+        currencies.append(info["currency"])
+        indices.append([_bench_name(symbol), f"Yahoo Finance ({info['series']})", info["currency"],
+                        t(with_dividends[info["dividends"]], lang), day(last_close)])
+
+    # ── The exchange rate at the start of every window ──
+    foreign = [c for c in dict.fromkeys(currencies) if c != "EUR"]
+
+    def rate(currency, on):
+        found = fx_rates.rate_on(currency, on)
+        return f"{cu.fmt_num(found[0], lang, 4)} {currency}" if found else "-"
+
+    dates = [(t("pa.calc_end", lang), last_date)]
+    dates += [(t("pa.total", lang) if name == "TOTAL" else name, windows[name]["start"])
+              for name in ("1D", "1W", "1M", "3M", "YTD", "1Y", "2Y", "3Y", "5Y", "10Y", "TOTAL")
+              if windows[name]["missing"] != "short"]
+    windows_table = table(
+        [t("pa.calc_window", lang), t("pa.calc_start", lang)]
+        + [t("pa.calc_rate", lang).format(currency=c) for c in foreign],
+        [[name, day(on)] + [rate(c, on) for c in foreign] for name, on in dates])
+
+    synced = data.get("cached_at")
+    if data.get("is_demo"):
+        today_prices = t("pa.calc_demo", lang)
+    else:
+        today_prices = t("pa.calc_today", lang).format(
+            day=day(synced) if synced else day(last_date))
+    parts = [
+        html.P(today_prices),
+        html.H6(t("pa.calc_rates_title", lang)),
+        html.P(t("pa.calc_rates", lang)),
+        windows_table,
+    ]
+    if indices:
+        parts += [html.H6(t("pa.calc_indices_title", lang)),
+                  html.P(t("pa.calc_indices", lang)),
+                  table([t("pa.calc_index", lang), t("pa.calc_source", lang),
+                         t("pa.calc_currency", lang), t("pa.dividends_short", lang),
+                         t("pa.calc_last_close", lang)], indices)]
+    if securities:
+        parts += [html.H6(t("pa.calc_securities_title", lang)),
+                  html.P(t("pa.calc_securities", lang)),
+                  table([t("pa.name", lang), t("pa.calc_source", lang),
+                         t("pa.calc_currency", lang), t("pa.calc_last_close", lang)], securities)]
+    return html.Details([html.Summary(t("pa.calc_title", lang)),
+                         html.Div(parts, className="calc-body")], className="calc-details")
 
 
 def fetch_benchmark_data(symbol, start_date, end_date):
@@ -2045,84 +2158,30 @@ def register_callbacks(app):
             if not history:
                 return default
             
-            # Convert to dataframe
-            df = pd.DataFrame(history)
-            if 'date' not in df.columns or 'value' not in df.columns:
+            if 'date' not in history[0] or 'value' not in history[0]:
                 return default
-            
-            df['date'] = pd.to_datetime(df['date'])
-            df = df.sort_values('date')
 
             # These cards carry their OWN windows (1M/3M/YTD/Total), so they
             # deliberately ignore the header timeframe pills: switching the
-            # chart to 1W must not change what "3M Rendite" means.
-            end_date = df['date'].max()
-            current_value = df['value'].iloc[-1]
+            # chart to 1W must not change what "3M Rendite" means. The numbers
+            # are the ones of the comparison table.
+            windows = window_returns(history)
 
-            # The capital paid in, from the same series as the past values it
-            # is compared with. The portfolio's investedAmount is the purchase
-            # cost of the open positions, which is a different number.
-            total_invested = df['invested'].iloc[-1] if 'invested' in df.columns else current_value
-
-            def calc_return_on_investment(days_ago):
-                """Calculate return and absolute change compared to invested amount at that time."""
-                target_date = end_date - timedelta(days=days_ago)
-                past_data = df[df['date'] <= target_date]
-                if len(past_data) == 0:
-                    past_data = df.iloc[:1]  # portfolio younger than the window
-
-                invested_then = past_data['invested'].iloc[-1] if 'invested' in past_data.columns else past_data['value'].iloc[-1]
-
-                if invested_then > 0 and total_invested > 0:
-                    current_profit = current_value - total_invested
-                    past_profit = past_data['value'].iloc[-1] - invested_then
-                    abs_change = current_profit - past_profit
-                    pct_change = abs_change / total_invested * 100
-                    return pct_change, abs_change
-                return 0, 0
-
-            # YTD (since January 1st)
-            ytd_return, ytd_abs = 0, 0
-            if 'invested' in df.columns:
-                ytd_start = df.iloc[year_start_index(df['date'], end_date.year)]
-                ytd_invested = ytd_start['invested']
-                ytd_value = ytd_start['value']
-                ytd_profit = ytd_value - ytd_invested
-                current_profit = current_value - total_invested
-                ytd_abs = current_profit - ytd_profit
-                if total_invested > 0:
-                    ytd_return = ytd_abs / total_invested * 100
-
-            # Total return over the whole history, as TWR, the same number
-            # the Performance tab and the comparison table's Total column
-            # report. (Profit divided by the first invested amount explodes
-            # for portfolios that started tiny.)
-            from components.performance_calc import calculate_twr_series
-            values_list = df['value'].tolist()
-            invested_list = df['invested'].tolist() if 'invested' in df.columns else values_list
-            total_return = calculate_twr_series(values_list, invested_list)[-1]
-            first_value = df['value'].iloc[0]
-            first_invested = df['invested'].iloc[0] if 'invested' in df.columns else first_value
-            total_abs = (current_value - total_invested) - (first_value - first_invested)
-            
-            m1_return, m1_abs = calc_return_on_investment(30)
-            m3_return, m3_abs = calc_return_on_investment(90)
-            
-            def fmt(val):
-                return cu.fmt_pct(val, lang, decimals=1, signed=True)
-
-            def fmt_abs(val):
-                return cu.fmt_eur(val, lang, decimals=0, signed=True)
-            
-            def cls(val):
+            result = []
+            for name in ("1M", "3M", "YTD", "TOTAL"):
+                row = windows[name]
+                if row["return"] is None:
+                    note = t("pa.needs_prices" if row["missing"] == "prices"
+                             else "pa.cmp_na_short", lang)
+                    result += ["--", "metric-value", note]
+                    continue
                 # Percent values stay readable in privacy mode.
-                return "metric-value text-success" if val >= 0 else "metric-value text-danger"
-            
-            return (fmt(m1_return), cls(m1_return), fmt_abs(m1_abs),
-                    fmt(m3_return), cls(m3_return), fmt_abs(m3_abs),
-                    fmt(ytd_return), cls(ytd_return), fmt_abs(ytd_abs),
-                    fmt(total_return), cls(total_return), fmt_abs(total_abs))
-            
+                color = "text-success" if row["return"] >= 0 else "text-danger"
+                result += [cu.fmt_pct(row["return"], lang, decimals=1, signed=True),
+                           f"metric-value {color}",
+                           cu.fmt_eur(row["change"], lang, decimals=0, signed=True)]
+            return tuple(result)
+
         except Exception as e:
             _log.warning("Error calculating returns: %s", e)
             return default
@@ -2187,6 +2246,7 @@ def register_callbacks(app):
             rng_start = range_start_date(selected_range, end_dt)
             rng_start_str = rng_start.strftime("%Y-%m-%d") if rng_start else None
 
+            no_start_value = False
             # Result over the window, from the portfolio history: value change
             # minus capital added. On 'max' the portfolio totals apply.
             if rng_start_str and history:
@@ -2206,6 +2266,9 @@ def register_callbacks(app):
                 v_now = float(history[-1].get("value", total_value) or 0)
                 i_now = float(history[-1].get("invested", invested) or 0)
                 profit = (v_now - v_start) - (i_now - i_start)
+                start_row = next((row for row in reversed(history)
+                                  if row.get("date", "") <= rng_start_str), history[0])
+                no_start_value = bool(start_row.get("stale"))
 
             def fmt_eur(val):
                 return cu.fmt_eur(val, lang, signed=val != 0)
@@ -2238,9 +2301,9 @@ def register_callbacks(app):
                 elif kind == "interest":
                     interest += amount
                 elif kind == "fee":
-                    fees += abs(amount)
+                    fees -= amount
                 elif kind == "tax":
-                    taxes += abs(amount)
+                    taxes -= amount      # a refund lowers them
 
             # The sales inside the window. Their cost comes from purchases
             # that may lie before it, so the whole list is passed in.
@@ -2248,13 +2311,30 @@ def register_callbacks(app):
                            if not rng_start_str or day >= rng_start_str)
 
             # The history counts cash, so its change already contains the
-            # dividends, interest and sales listed below. Take them out here,
-            # or the net total would count them twice.
+            # dividends, interest, sales, fees and taxes listed below. Take
+            # them out here, or the net total would count them twice.
             if rng_start_str and history:
-                profit -= dividends + interest + realized
+                profit -= dividends + interest + realized - fees - taxes
                 profit_pct = (profit / v_start * 100) if v_start > 0 else 0.0
 
             net_sum = profit + dividends + interest + realized - fees - taxes
+
+            def costs_row(key, costs):
+                gained = costs < 0
+                color = "text-success " if gained else "text-danger " if costs else ""
+                return html.Div([
+                    html.Div(t(key, lang), className="text-muted small"),
+                    html.Div(cu.fmt_eur(-costs if costs else 0, lang, signed=gained),
+                             className=f"fw-semibold {color}sensitive"),
+                ], className="d-flex justify-content-between mb-2")
+
+            def result_or_dash(content, value, base):
+                """The result, or a dash when its starting value is unknown."""
+                if no_start_value:
+                    return html.Div("-", className=f"{base} text-muted",
+                                    title=t("pa.needs_prices", lang))
+                return html.Div(content, className=f"{base} "
+                                + ("text-success" if value >= 0 else "text-danger"))
 
             rendite_rows = html.Div([
                 html.Div([
@@ -2272,10 +2352,10 @@ def register_callbacks(app):
                 html.Hr(className="my-2"),
                 html.Div([
                     html.Div(t("pa.price_gains", lang), className="text-muted small"),
-                    html.Div([
+                    result_or_dash([
                         html.Span(fmt_eur(profit), className="sensitive"),
                         f" ({fmt_pct(profit_pct)})",
-                    ], className="fw-semibold text-success" if profit >= 0 else "fw-semibold text-danger"),
+                    ], profit, "fw-semibold"),
                 ], className="d-flex justify-content-between mb-2"),
                 html.Div([
                     html.Div(t("pa.dividends", lang), className="text-muted small"),
@@ -2289,18 +2369,12 @@ def register_callbacks(app):
                     html.Div(t("pa.realized_pl", lang), className="text-muted small"),
                     html.Div(fmt_eur(realized), className="fw-semibold text-success sensitive" if realized >= 0 else "fw-semibold text-danger sensitive"),
                 ], className="d-flex justify-content-between mb-2"),
-                html.Div([
-                    html.Div(t("pa.fees", lang), className="text-muted small"),
-                    html.Div(cu.fmt_eur(-fees, lang) if fees else cu.fmt_eur(0, lang), className="fw-semibold text-danger sensitive" if fees else "fw-semibold sensitive"),
-                ], className="d-flex justify-content-between mb-2"),
-                html.Div([
-                    html.Div(t("pa.taxes", lang), className="text-muted small"),
-                    html.Div(cu.fmt_eur(-taxes, lang) if taxes else cu.fmt_eur(0, lang), className="fw-semibold text-danger sensitive" if taxes else "fw-semibold sensitive"),
-                ], className="d-flex justify-content-between mb-2"),
+                costs_row("pa.fees", fees),
+                costs_row("pa.taxes", taxes),
                 html.Hr(className="my-2"),
                 html.Div([
                     html.Div(t("pa.net_total", lang), className="text-muted small fw-semibold"),
-                    html.Div(fmt_eur(net_sum), className="fw-bold text-success sensitive" if net_sum >= 0 else "fw-bold text-danger sensitive"),
+                    result_or_dash(fmt_eur(net_sum), net_sum, "fw-bold sensitive"),
                 ], className="d-flex justify-content-between"),
             ])
 
@@ -2344,6 +2418,9 @@ def register_callbacks(app):
             # Build securities data for the HTML table. P&L follows the header
             # timeframe: price-based over the window, all-time on 'max'.
             pos_histories = portfolio.get("positionHistories", {}) or {}
+            by_isin = {}
+            for txn in transactions:
+                by_isin.setdefault(txn_isin(txn), []).append(txn)
             sec_rows = []
             winners = 0
             losers = 0
@@ -2357,8 +2434,12 @@ def register_callbacks(app):
                 avg_buy = float(pos.get("averageBuyIn", 0))
 
                 if rng_start is not None:
-                    ph = (pos_histories.get(pos_isin) or {}).get("history")
-                    profit_pos, profit_pct_pos = position_range_pl(ph, qty, rng_start)
+                    ph = pos_histories.get(pos_isin) or {}
+                    points = ph.get("history") or []
+                    trades = _position_trades(pos, by_isin.get(pos_isin, []),
+                                              {p["date"]: p["price"] for p in points})
+                    profit_pos, profit_pct_pos = position_range_pl(
+                        points, qty, rng_start, trades, ph.get("staleSpans"))
                 else:
                     profit_pos = float(pos.get("profit", value - invested_pos))
                     profit_pct_pos = (profit_pos / invested_pos * 100) if invested_pos > 0 else 0
@@ -3429,64 +3510,22 @@ def register_callbacks(app):
             if not history:
                 return html.Div(t("pa.chart_no_hist", lang), className="text-muted text-center py-3")
 
-            df = pd.DataFrame(history)
-            df['date'] = pd.to_datetime(df['date'])
-            df = df.sort_values('date').reset_index(drop=True)
-
-            # ----- Use TWR so deposits/withdrawals don't inflate returns -----
-            from components.performance_calc import calculate_twr_series
-
-            values = df['value'].tolist()
-            invested = df['invested'].tolist() if 'invested' in df.columns else values
-            df['twr'] = calculate_twr_series(values, invested)
-
-            first_date = df['date'].iloc[0].to_pydatetime()
-            last_date = df['date'].iloc[-1].to_pydatetime()
-
-            def _twr_return_since(start_idx):
-                """TWR return from start_idx to the end of the series."""
-                if start_idx is None or start_idx >= len(df):
-                    return None
-                start_factor = 1 + df['twr'].iloc[start_idx] / 100
-                end_factor = 1 + df['twr'].iloc[-1] / 100
-                if start_factor <= 0:
-                    return None
-                return (end_factor / start_factor - 1) * 100
-
-            def _portfolio_return(days_ago):
-                """None when the portfolio history does not reach that far back,
-                so a two-year-old portfolio does not claim a ten-year number."""
-                target = last_date - timedelta(days=days_ago)
-                if target < first_date - timedelta(days=3):
-                    return None
-                mask = df['date'] <= target
-                idx = df.loc[mask].index[-1] if mask.any() else 0
-                return _twr_return_since(idx)
-
-            ytd_return = _twr_return_since(year_start_index(df['date'], last_date.year))
+            windows = window_returns(history)
+            first_date = windows["TOTAL"]["start"]
+            last_date = pd.Timestamp(max(row["date"] for row in history))
 
             rows = [{
                 "asset": t("pa.your_portfolio", lang),
                 "is_portfolio": True,
-                "values": {
-                    "1D": _portfolio_return(1),
-                    "1W": _portfolio_return(7),
-                    "1M": _portfolio_return(30),
-                    "3M": _portfolio_return(90),
-                    "YTD": ytd_return,
-                    "1Y": _portfolio_return(365),
-                    "2Y": _portfolio_return(365 * 2),
-                    "3Y": _portfolio_return(365 * 3),
-                    "5Y": _portfolio_return(365 * 5),
-                    "10Y": _portfolio_return(365 * 10),
-                    "TOTAL": df['twr'].iloc[-1],
-                },
+                "values": {name: row["return"] for name, row in windows.items()},
+                "missing": {name: row["missing"] for name, row in windows.items()},
             }]
 
             # One fetch per benchmark, deep enough for the longest column.
             fetch_start = (last_date - timedelta(days=365 * 11)).strftime("%Y-%m-%d")
             fetch_end = last_date.strftime("%Y-%m-%d")
 
+            last_closes = {}
             for bench in (benchmarks or []):
                 bench_data = fetch_benchmark_data(bench, fetch_start, fetch_end)
                 if bench_data is None or len(bench_data) == 0:
@@ -3494,6 +3533,7 @@ def register_callbacks(app):
                 bdf = bench_data.copy()
                 bdf['Date'] = pd.to_datetime(bdf['Date'])
                 bdf = bdf.sort_values('Date')
+                last_closes[bench] = bdf['Date'].iloc[-1]
                 current_bench = bdf['Close'].iloc[-1]
 
                 ytd_base = bdf['Close'].iloc[year_start_index(bdf['Date'], last_date.year)]
@@ -3536,9 +3576,10 @@ def register_callbacks(app):
                 magnitudes = [abs(r["values"][p_]) for r in rows if r["values"].get(p_) is not None]
                 scale_by_period[p_] = max(magnitudes) if magnitudes else 1.0
 
-            def cell(value, period):
+            def cell(value, period, missing=None):
                 if value is None or not math.isfinite(value):
-                    return html.Td("-", className="pcmp-na", title=t("pa.cmp_na", lang))
+                    why = "pa.needs_prices" if missing == "prices" else "pa.cmp_na"
+                    return html.Td("-", className="pcmp-na", title=t(why, lang))
                 scale = scale_by_period.get(period) or 1.0
                 weight = min(1.0, abs(value) / scale) if scale > 0 else 0.0
                 if abs(value) < 0.05:
@@ -3567,13 +3608,17 @@ def register_callbacks(app):
                         html.Tbody([
                             html.Tr(
                                 [html.Td(r["asset"], className="pcmp-asset")]
-                                + [cell(r["values"].get(p_), p_) for p_ in periods],
+                                + [cell(r["values"].get(p_), p_, r.get("missing", {}).get(p_))
+                                   for p_ in periods],
                                 className="pcmp-row-portfolio" if r["is_portfolio"] else "",
                             ) for r in rows
                         ]),
                     ], className="pcmp-table"),
                     className="pcmp-wrap"),
                 html.P(t("pa.cmp_hint", lang), className="pcmp-hint"),
+                html.P(t("pa.cmp_no_prices", lang), className="pcmp-hint pcmp-hint-prices")
+                if any(row["missing"] == "prices" for row in windows.values()) else None,
+                calculation_details(data, windows, last_date, last_closes, lang),
             ])
 
             return table

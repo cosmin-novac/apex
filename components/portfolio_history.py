@@ -5,6 +5,7 @@ Builds accurate historical portfolio values using transaction data and market pr
 This is a SEPARATE step from TR sync - called explicitly via "Recalculate History" button.
 """
 
+import bisect
 import json
 import re
 import requests
@@ -17,6 +18,7 @@ import logging
 
 # Instrument names, ISINs and amounts never go into a log line.
 from core.log_privacy import anon
+from components import fx_rates
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,13 @@ def recent_daily_dates(end_date, days: int = 7) -> Set:
 
 # Cache directory
 CACHE_DIR = Path.home() / ".pytr"
-PRICE_CACHE_FILE = CACHE_DIR / "price_cache.json"  # {isin: {date: price}}
+# {isin: {date: price in EUR}}. The older price_cache.json holds closes that
+# were converted with the exchange rate of the download day and had dividends
+# taken out, so it is not read any more.
+PRICE_CACHE_FILE = CACHE_DIR / "price_cache_eur.json"
+# {isin: {"source", "symbol", "currency"}}: where those closes come from.
+# The source "none" means Yahoo has no prices for it.
+PRICE_SOURCE_FILE = CACHE_DIR / "price_sources.json"
 PORTFOLIO_HISTORY_CACHE_FILE = CACHE_DIR / "portfolio_history_cache.json"
 ISIN_SYMBOL_CACHE_FILE = CACHE_DIR / "isin_symbol_cache.json"
 
@@ -810,6 +818,161 @@ def extract_isin_from_icon(icon: str, title: str = None) -> Optional[str]:
     return None
 
 
+# A close counts for the days after it until the next one. Ten days covers the
+# longest holidays; anything older is not the price of that day.
+MAX_PRICE_AGE = timedelta(days=10)
+
+
+def stale_spans(prices: Dict[str, float], until: str) -> List[List[str]]:
+    """[first day, last day] of every stretch without a price of its own.
+
+    Two days may pass, which is a weekend. From the third on a trading day is
+    missing and the value of that day is only the last known one.
+    """
+    days = sorted(prices)
+    end = datetime.strptime(until, "%Y-%m-%d") + timedelta(days=1)
+    spans = []
+    for day, following in zip(days, days[1:] + [end.strftime("%Y-%m-%d")]):
+        first = datetime.strptime(day, "%Y-%m-%d") + timedelta(days=3)
+        last = datetime.strptime(following, "%Y-%m-%d") - timedelta(days=1)
+        if first <= last:
+            spans.append([first.strftime("%Y-%m-%d"), last.strftime("%Y-%m-%d")])
+    return spans
+
+
+def in_spans(day: str, spans: Optional[List[List[str]]]) -> bool:
+    """Whether *day* lies in one of the (sorted) spans."""
+    at = bisect.bisect_right(spans or [], [day, "9999"]) - 1
+    return at >= 0 and day <= spans[at][1]
+
+
+def price_source(isin: str) -> Optional[Dict]:
+    """Where the daily closes of *isin* come from, None when there are none."""
+    return _load_json_cache(PRICE_SOURCE_FILE).get(isin)
+
+
+def _save_price_source(isin: str, source: str, symbol: str, currency: str):
+    sources = _load_json_cache(PRICE_SOURCE_FILE)
+    entry = {"source": source, "symbol": symbol, "currency": currency}
+    if sources.get(isin) != entry:
+        sources[isin] = entry
+        _save_json_cache(PRICE_SOURCE_FILE, sources)
+
+
+def has_no_market_price(isin: str) -> bool:
+    """Whether nobody publishes a daily price we can read, as for some bonds."""
+    if isin in NO_EXTERNAL_DATA:
+        return True
+    if (price_source(isin) or {}).get("source") == "none":
+        return True
+    if isin in CRYPTO_COINGECKO_IDS or isin in KNOWN_ISIN_MAPPINGS:
+        return False
+    symbols = _load_json_cache(ISIN_SYMBOL_CACHE_FILE)
+    return isin in symbols and not symbols[isin]
+
+
+# ============================================================================
+# SHARES AND SPLITS
+# ============================================================================
+
+BUY_SUBTITLES = {'Kauforder', 'Sparplan ausgeführt', 'Limit-Buy-Order',
+                 'Spin-off', 'Fusion', 'Tausch'}
+SELL_SUBTITLES = {'Verkaufsorder', 'Limit-Sell-Order', 'Stop-Sell-Order'}
+# The holding is gone afterwards, whatever number the booking carries.
+END_SUBTITLES = {'Wertlos', 'Tilgung'}
+
+
+def _positive(value) -> float:
+    try:
+        return abs(float(value or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def share_ledger(transactions: List[Dict], is_bond: bool = False) -> Dict[str, List]:
+    """The trades of ONE security, counted in today's shares.
+
+    Market closes are adjusted for splits, so the share counts have to be as
+    well: 10 shares before a 10:1 split are 100 of today's shares. Without
+    that, the days before a split were worth a tenth of the truth.
+
+    Returns ``trades`` as [date, shares (negative for a sale), amount in EUR],
+    ``unknown`` in the same form for trades whose share count is missing
+    (shares hold the direction, +1 or -1), ``splits`` as (date, factor) and
+    ``ends`` as the dates on which the security expired or was repaid.
+    """
+    trades, unknown, splits, ends = [], [], [], []
+    held = 0.0
+    for txn in sorted(transactions, key=lambda x: str(x.get("timestamp") or "")):
+        day = str(txn.get("timestamp") or "")[:10]
+        subtitle = txn.get("subtitle") or ""
+        if not day:
+            continue
+        shares, amount = _positive(txn.get("shares")), _positive(txn.get("amount"))
+
+        if subtitle in END_SUBTITLES:
+            trades.append([day, -held, amount])
+            ends.append(day)
+            held = 0.0
+            continue
+        free_shares = subtitle in ("Aktiensplit", "Bonusaktien") and not amount
+        if (free_shares or subtitle == "Reverse Split") and shares and held > 0:
+            after = held + shares if free_shares else held - shares
+            if after > 0:
+                factor = after / held
+                for trade in trades:
+                    trade[1] *= factor
+                splits.append((day, factor))
+                held = after
+            continue
+
+        if subtitle in BUY_SUBTITLES or subtitle in ("Aktiensplit", "Bonusaktien"):
+            direction = 1
+        elif subtitle in SELL_SUBTITLES:
+            direction = -1
+        else:
+            continue
+        if not shares and is_bond:
+            shares = amount             # a bond is counted by its nominal value
+        if shares:
+            trades.append([day, direction * shares, amount])
+            held = max(0.0, held + direction * shares)
+        elif amount:
+            unknown.append([day, direction, amount])
+    return {"trades": trades, "unknown": unknown, "splits": splits, "ends": ends}
+
+
+def fill_missing_shares(ledger: Dict[str, List], quantity: float, price_on) -> List:
+    """All trades of a ledger, with the missing share counts worked out.
+
+    Each one is its amount divided by the price of that day. What is held
+    today says how many shares are missing in total, so the estimates are
+    fitted to that. Before, the gap was spread over the whole past, and shares
+    bought yesterday counted from the first day.
+    """
+    known, unknown = ledger["trades"], ledger["unknown"]
+    if not unknown:
+        return list(known)
+    missing = quantity - sum(trade[1] for trade in known)
+    guesses = []
+    for day, direction, amount in unknown:
+        price = price_on(day)
+        guesses.append(direction * amount / price if price else None)
+    if any(guess is None for guess in guesses):
+        # No price at all: split what is missing by the amounts paid.
+        if len({direction for _, direction, _ in unknown}) > 1 or missing * unknown[0][1] <= 0:
+            return list(known)
+        total = sum(amount for _, _, amount in unknown)
+        guesses = [missing * amount / total for _, _, amount in unknown]
+    elif len({direction for _, direction, _ in unknown}) == 1 and sum(guesses) * missing > 0:
+        fit = missing / sum(guesses)
+        # Far apart means something else is missing too, a transfer perhaps.
+        if 0.5 <= fit <= 2:
+            guesses = [guess * fit for guess in guesses]
+    filled = [[day, guess, amount] for (day, _, amount), guess in zip(unknown, guesses)]
+    return sorted(known + filled, key=lambda trade: trade[0])
+
+
 def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
                          cache_only: bool = False) -> Dict[str, float]:
     """
@@ -833,7 +996,7 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
     2. Identify gaps (missing dates)
     3. Group gaps into ranges (to minimize API calls)
     4. Fetch only the missing ranges
-    5. Convert to EUR and merge into cache
+    5. Convert to EUR with the exchange rate of each day and merge into cache
     """
     if not dates:
         return {}
@@ -875,9 +1038,12 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
         total_new = 0
         for date_str, price_eur in crypto_prices.items():
             result[date_str] = price_eur
-            isin_cache[date_str] = price_eur
-            total_new += 1
+            if date_str < datetime.now().strftime("%Y-%m-%d"):
+                isin_cache[date_str] = price_eur
+                total_new += 1
         
+        if crypto_prices:
+            _save_price_source(isin, "coingecko", CRYPTO_COINGECKO_IDS[isin], "EUR")
         if total_new > 0:
             cache[isin] = isin_cache
             _save_json_cache(PRICE_CACHE_FILE, cache)
@@ -909,55 +1075,72 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
     missing_ranges = _group_dates_into_ranges(missing_dates, max_gap_days=30)
     
     total_new = 0
-    currency = None  # Will be fetched from Yahoo Finance
-    fx_rates = None
-    
+    answered_empty = False
+    currency = (price_source(isin) or {}).get("currency")
+    today = pd.Timestamp(datetime.now().date())
+
     for range_start, range_end in missing_ranges:
         try:
             ticker = yf.Ticker(symbol)
-            
+
             # Get currency DIRECTLY from Yahoo Finance - this is the authoritative source
             # This handles ALL currencies correctly: USD, EUR, GBp, JPY, HKD, etc.
-            if currency is None:
+            if not currency:
                 try:
-                    currency = ticker.info.get('currency', 'EUR')
-                    log.debug(f"Yahoo currency for {anon(symbol)}: {currency}")
-                    fx_rates = get_fx_rates() if currency != 'EUR' else {}
-                except:
+                    currency = ticker.info.get('currency') or get_currency_for_isin(isin, symbol)
+                except Exception:
                     # Fallback to our mapping if Yahoo info fails
                     currency = get_currency_for_isin(isin, symbol)
-                    fx_rates = get_fx_rates() if currency != 'EUR' else {}
-            
+
             start = datetime.strptime(range_start, "%Y-%m-%d") - timedelta(days=5)
             end = datetime.strptime(range_end, "%Y-%m-%d") + timedelta(days=1)
-            
+
             log.debug(f"Delta load: Fetching {range_start} to {range_end} for {anon(symbol)}")
-            hist = ticker.history(start=start, end=end)
-            
+            # Adjusted for splits, not for dividends. Dividends arrive as cash
+            # in the portfolio; taking them out of the old prices as well
+            # counted every one of them twice.
+            hist = ticker.history(start=start, end=end, auto_adjust=False)
+
             if len(hist) == 0:
+                answered_empty = True
                 continue
-            
-            hist.index = hist.index.tz_localize(None)
-            hist = hist.sort_index()
-            
+
+            closes = pd.to_numeric(hist["Close"], errors="coerce").dropna()
+            days = pd.DatetimeIndex(closes.index)
+            closes.index = (days.tz_localize(None) if days.tz is not None else days).normalize()
+            closes = fx_rates.to_eur(closes.sort_index(), currency)
+            if closes is None:
+                log.warning(f"No {currency} exchange rates for {anon(symbol)}, prices left out")
+                continue
+            _save_price_source(isin, "yahoo", symbol, currency)
+
+            # A split since the last download changes every earlier close.
+            # What is stored is on the old basis then, so all of it is
+            # fetched again.
+            for day, close in closes.items():
+                held = isin_cache.get(day.strftime("%Y-%m-%d"))
+                if held and not 1 / 1.3 < close / held < 1.3:
+                    log.info(f"  Stored prices of {anon(name)} are from before a split, fetching again")
+                    cache.pop(isin)
+                    _save_json_cache(PRICE_CACHE_FILE, cache)
+                    return get_prices_for_dates(isin, name, dates)
+
             # For each missing date in this range, find the closest valid price
             for date_str in missing_dates:
                 if range_start <= date_str <= range_end:
                     target = pd.Timestamp(date_str)
-                    
-                    # Get dates <= target
-                    valid = hist[hist.index <= target]
-                    if len(valid) > 0:
-                        raw_price = float(valid["Close"].iloc[-1])
-                        # Convert to EUR using the currency from Yahoo
-                        price_eur = convert_to_eur(raw_price, currency, fx_rates)
+                    valid = closes[closes.index <= target]
+                    if len(valid) > 0 and target - valid.index[-1] <= MAX_PRICE_AGE:
+                        price_eur = float(valid.iloc[-1])
                         result[date_str] = price_eur
-                        isin_cache[date_str] = price_eur
-                        total_new += 1
-                        
+                        # Today has no close yet, so it is not kept as one.
+                        if target < today:
+                            isin_cache[date_str] = price_eur
+                            total_new += 1
+
         except Exception as e:
             log.warning(f"Failed to fetch prices for {anon(symbol)} ({range_start} to {range_end}): {e}")
-    
+
     # Save updated cache if we got new data
     if total_new > 0:
         cache[isin] = isin_cache
@@ -965,6 +1148,9 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
         log.info(f"  ✓ Got {total_new} new + {cached_count} cached = {total_new + cached_count} total (in EUR)")
     elif cached_count > 0:
         log.info(f"  ✓ {cached_count} from cache (fetch failed)")
+    elif answered_empty and not result:
+        # Yahoo knows the symbol but has no prices for it.
+        _save_price_source(isin, "none", symbol, "")
     
     return result
 

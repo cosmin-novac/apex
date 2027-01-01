@@ -14,24 +14,34 @@ import yfinance as yf
 import threading
 import logging
 
+from components import fx_rates
+
 log = logging.getLogger(__name__)
 
 # Cache directory
 CACHE_DIR = Path.home() / ".pytr"
-BENCHMARK_CACHE_FILE = CACHE_DIR / "benchmark_cache.json"
+# The older benchmark_cache.json holds index points in dollars.
+BENCHMARK_CACHE_FILE = CACHE_DIR / "benchmark_cache_eur.json"
 
-# Benchmark symbols
+# Benchmark symbols. Every series is converted to euro with the exchange rate
+# of each day, because that is what the portfolios here are held in: the
+# comparison is against what the money would have done.
+#   series     the Yahoo symbol to ask for, if it is not the key itself. The
+#              total return versions of S&P 500 and NASDAQ contain dividends,
+#              as the portfolio does. Without an answer the key is used.
+#   dividends  whether the series contains them, None where there are none
 BENCHMARKS = {
-    "^GSPC": {"name": "S&P 500", "color": "#10b981"},
-    "^GDAXI": {"name": "DAX", "color": "#f59e0b"},
-    "URTH": {"name": "MSCI World", "color": "#3b82f6"},
-    "^IXIC": {"name": "NASDAQ", "color": "#8b5cf6"},
-    "^STOXX": {"name": "STOXX 600", "color": "#06b6d4"},
-    # Priced in euro, which is what the portfolios here are held in: the
-    # comparison is against what the money would have done, not against a
-    # dollar index plus a currency move.
-    "BTC-EUR": {"name": "Bitcoin", "color": "#f7931a"},
-    "4GLD.DE": {"name": "Gold", "color": "#b8860b"},
+    "^GSPC": {"name": "S&P 500", "color": "#10b981", "currency": "USD",
+              "series": "^SP500TR", "dividends": False},
+    "^GDAXI": {"name": "DAX", "color": "#f59e0b", "currency": "EUR", "dividends": True},
+    # A fund on the index. Yahoo's adjusted closes contain its distributions.
+    "URTH": {"name": "MSCI World", "color": "#3b82f6", "currency": "USD", "dividends": True},
+    "^IXIC": {"name": "NASDAQ", "color": "#8b5cf6", "currency": "USD",
+              "series": "^XCMP", "dividends": False},
+    # Yahoo has no version with dividends.
+    "^STOXX": {"name": "STOXX 600", "color": "#06b6d4", "currency": "EUR", "dividends": False},
+    "BTC-EUR": {"name": "Bitcoin", "color": "#f7931a", "currency": "EUR", "dividends": None},
+    "4GLD.DE": {"name": "Gold", "color": "#b8860b", "currency": "EUR", "dividends": None},
 }
 
 # Cache validity period (24 hours)
@@ -40,6 +50,8 @@ CACHE_VALIDITY_HOURS = 24
 # Global cache
 _benchmark_cache: Dict[str, pd.DataFrame] = {}
 _cache_loaded = False
+# Symbol -> Yahoo symbol its prices were read from.
+_series_used: Dict[str, str] = {}
 # When the prices were last fetched, and when a refresh was last started.
 _cached_at: Optional[datetime] = None
 _refresh_started: Optional[datetime] = None
@@ -156,6 +168,7 @@ def _load_cache() -> Dict:
             cached_at = datetime.fromisoformat(data.get("cached_at", "2000-01-01"))
             age_hours = (datetime.now() - cached_at).total_seconds() / 3600
 
+            _series_used.update(data.get("series", {}))
             for symbol, records in data.get("benchmarks", {}).items():
                 if records:
                     df = pd.DataFrame(records)
@@ -214,6 +227,7 @@ def _save_cache():
             # Saving one symbol does not make the others fresh, so this is
             # the time of the last full fetch.
             "cached_at": (_cached_at or datetime(2000, 1, 1)).isoformat(),
+            "series": _series_used,
             "benchmarks": benchmarks_data
         }
         
@@ -263,16 +277,42 @@ def _fetch_from_yahoo(symbol: str, start_date: datetime, end_date: datetime = No
     if end_date is None:
         end_date = datetime.now()
     
-    try:
-        ticker = yf.Ticker(symbol)
-        df = ticker.history(start=start_date, end=end_date)
-        df = _normalize_benchmark_df(df)
-        if df is not None and len(df) > 0:
+    info = BENCHMARKS.get(symbol, {})
+    for series in dict.fromkeys((info.get("series", symbol), symbol)):
+        try:
+            df = _normalize_benchmark_df(
+                yf.Ticker(series).history(start=start_date, end=end_date))
+            if df is None or len(df) == 0:
+                continue
+            closes = fx_rates.to_eur(df["Close"], info.get("currency", "EUR"))
+            if closes is None or len(closes) == 0:
+                # Dollars next to euros would be a wrong number, not a rough one.
+                log.warning("No exchange rates for %s, index left out", symbol)
+                return None
+            df = closes.to_frame("Close")
+            df.attrs["series"] = series
             return df
-    except Exception as e:
-        log.debug("Error fetching %s: %s", symbol, e)
-    
+        except Exception as e:
+            log.debug("Error fetching %s: %s", series, e)
+
     return None
+
+
+def _same_series(symbol: str, df: pd.DataFrame) -> bool:
+    """Whether *df* may be joined to the stored prices of *symbol*.
+
+    An index with dividends and the same index without them have different
+    levels. Joined together they make a jump that never happened.
+    """
+    return df.attrs.get("series", symbol) == _series_used.get(symbol, symbol)
+
+
+def series_info(symbol: str) -> Dict:
+    """What the page says about a benchmark's prices."""
+    info = BENCHMARKS.get(symbol, {})
+    used = _series_used.get(symbol, symbol)
+    return {"series": used, "currency": info.get("currency", "EUR"),
+            "dividends": True if used != symbol else info.get("dividends")}
 
 
 # 12 years covers the deepest window anything asks for (the comparison
@@ -287,12 +327,16 @@ def prefetch_all_benchmarks(years_back: int = 12):
         start_date = datetime.now() - timedelta(days=years_back * 365)
         end_date = datetime.now()
         
+        # All dollar series need them, so they are there before the first one.
+        fx_rates.rates("USD", start_date, end_date)
+
         fetched = 0
         for symbol in BENCHMARKS.keys():
             log.info("  Fetching %s (%s)...", symbol, BENCHMARKS[symbol]['name'])
             df = fetch_benchmark(symbol, start_date, end_date)
             if df is not None and len(df) > 0:
                 _benchmark_cache[symbol] = df
+                _series_used[symbol] = df.attrs.get("series", symbol)
                 # Replaced by the standard range, so it may be extended again.
                 _history_extended.discard(symbol)
                 fetched += 1
@@ -348,8 +392,9 @@ def get_benchmark_data(symbol: str, start_date = None, end_date = None) -> Optio
                 if cached_start is not None and cached_start > start_date + timedelta(days=10):
                     _history_extended.add(symbol)
                     older = fetch_benchmark(symbol, start_date, end_date or datetime.now())
+                    same = older is not None and _same_series(symbol, older)
                     older = _normalize_benchmark_df(older)
-                    if older is not None and len(older) and older.index.min() < cached_start:
+                    if same and older is not None and len(older) and older.index.min() < cached_start:
                         merged = pd.concat([older, df])
                         merged = merged[~merged.index.duplicated(keep="last")].sort_index()
                         _benchmark_cache[symbol] = merged
@@ -374,12 +419,15 @@ def get_benchmark_data(symbol: str, start_date = None, end_date = None) -> Optio
         # Add to what is stored. The requested window can be a few days, and
         # replacing the whole history with it would empty the charts.
         stored = _benchmark_cache.get(symbol)
+        if stored is not None and len(stored) and not _same_series(symbol, df):
+            return df
         if stored is not None and len(stored):
             merged = pd.concat([stored, df])
             stored = merged[~merged.index.duplicated(keep="last")].sort_index()
         else:
             stored = df
         _benchmark_cache[symbol] = stored
+        _series_used[symbol] = df.attrs.get("series", symbol)
         _save_cache()
     
     return df
@@ -522,11 +570,13 @@ def simulate_benchmark_investment(
                 # sell.) Capped at liquidation if the simulated position is
                 # worth less than the sale.
                 if cumulative_units > 0:
-                    cumulative_units -= min(cumulative_units, abs(amount) / price)
-                    # Invested drops by the full sale amount so the TWR flow
-                    # detection (delta invested) strips the sale, matching the
-                    # portfolio's own accounting.
-                    cumulative_invested = max(0.0, cumulative_invested + amount)
+                    sold = min(cumulative_units, abs(amount) / price)
+                    cumulative_units -= sold
+                    # Invested drops by what was taken out, so the TWR flow
+                    # detection (delta invested) strips the sale. It may fall
+                    # below zero: who sells with a profit takes out more than
+                    # was put in. Stopped at zero, the rest looked like a loss.
+                    cumulative_invested -= sold * price
 
         # Normalized to midnight: the portfolio history counts a trade on its
         # calendar day (change_date.date() <= date), so the mirrored state
@@ -556,7 +606,7 @@ def simulate_benchmark_investment(
     hist_prices = prices_on_or_before(hist_norm_ns)
 
     values = np.where(
-        np.isfinite(hist_prices) & (hist_prices > 0) & (units_at > 0),
+        np.isfinite(hist_prices) & (hist_prices > 0),
         units_at * hist_prices,
         invested_at,
     )
