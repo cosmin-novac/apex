@@ -5,6 +5,7 @@ import pandas as pd
 import numpy as np
 import plotly.graph_objs as go
 from components.i18n import t, get_lang
+from core import utils as cu
 
 
 def _interpolate_rgb(c1, c2, t):
@@ -133,6 +134,10 @@ df_dash = pd.DataFrame(scenario_values)
 df_dash = df_dash.sort_values(by='Total Value', ascending=False)
 df_dash['Total Value'] = df_dash['Total Value'].apply(lambda x: f"${x:,.2f}")
 df_dash['Total Value Times Probability'] = df_dash['Total Value Times Probability'].apply(lambda x: f"${x:,.2f}")
+
+def _usd(value, lang):
+    return cu.fmt_eur(value, lang, symbol="$")
+
 
 def layout(lang="en"):
     # Create input fields for each risk band
@@ -418,14 +423,21 @@ def register_callbacks(app):
             total_usd_sold = 0
 
             for i, band_index in enumerate(scenario):
-                text = f"Step: {i}<br>Band: {band_index + 1}<br>Stop Loss: ${stop_loss_prices[band_index]:,.2f}<br>Probability: {probabilities[band_index]:.2f}%"
+                text = "<br>".join([
+                    t("rb.step_n", lang).format(n=i),
+                    t("rb.band_n", lang).format(n=band_index + 1),
+                    f"{t('rb.stop_loss', lang)}: {_usd(stop_loss_prices[band_index], lang)}",
+                    f"{t('rb.probability', lang)}: {cu.fmt_pct(probabilities[band_index], lang)}",
+                ])
 
                 if i > 0:
                     btc_sold = btc_sold_at_each_step[i - 1]
                     usd_sold = usd_sold_at_each_step[i - 1]
                     prev_band = scenario[i - 1]
                     if btc_sold > 0:
-                        sells_list.append(f"Step {i}: Risk Level {prev_band + 1}, BTC Sold: {btc_sold:.6f}, USD Amount: ${usd_sold:,.2f}")
+                        sells_list.append(t("rb.sold_step", lang).format(
+                            step=t("rb.step_n", lang).format(n=i), band=t("rb.band_n", lang).format(n=prev_band + 1),
+                            btc=cu.fmt_num(btc_sold, lang, 6), usd=_usd(usd_sold, lang)))
                         total_btc_sold += btc_sold
                         total_usd_sold += usd_sold
                 hover_text.append(text)
@@ -434,17 +446,18 @@ def register_callbacks(app):
             final_btc_sold = btc_sold_at_each_step[-1]
             final_usd_sold = usd_sold_at_each_step[-1]
             if final_btc_sold > 0:  # Only add if there was a final sale
-                sells_list.append(f"Final N/A Risk Level, BTC Sold: {final_btc_sold:.6f}, USD Amount: ${final_usd_sold:,.2f}")
+                sells_list.append(t("rb.sold_end", lang).format(
+                    btc=cu.fmt_num(final_btc_sold, lang, 6), usd=_usd(final_usd_sold, lang)))
                 total_btc_sold += final_btc_sold
                 total_usd_sold += final_usd_sold
 
             # Add the total sales summary
             if sells_list:
-                sells_list.append(f"Total USD Amount: ${total_usd_sold:,.2f}")
+                sells_list.append(t("rb.sold_total", lang).format(usd=_usd(total_usd_sold, lang)))
 
             # Append the unified sells list to the hover text of the last step
             if hover_text and sells_list:  # Ensure hover_text is not empty
-                hover_text[-1] += "<br>##### Sells: #####<br>" + "<br>".join(sells_list)
+                hover_text[-1] += "<br><br>" + "<br>".join(sells_list)
 
             # Append line data and total value
             lines.append({
@@ -481,20 +494,21 @@ def register_callbacks(app):
                 ),
                 hoverinfo='text',
                 text=line['hover_text'],
-                name=f"Scenario {line['idx'] + 1} ({len(line['scenario'])} steps)",
+                name=f"{t('rb.scenario', lang)} {line['idx'] + 1}",
                 showlegend=True
             )
             fig.add_trace(line_data)
 
         # Update figure layout without colorbar
         fig.update_layout(
-            title='Risk Band Scenarios: Value at Each Step',
-            xaxis_title='Step Number (with Offset)',
-            yaxis_title='Stop Loss Price (USD)',
+            separators=cu.plotly_separators(lang),
+            title=t("rb.chart_title", lang),
+            xaxis_title=t("rb.xaxis", lang),
+            yaxis_title=t("rb.yaxis", lang),
             yaxis=dict(
                 tickmode='array',
                 tickvals=stop_loss_prices,
-                ticktext=[f"${level:,.2f}" for level in stop_loss_prices]
+                ticktext=[_usd(level, lang) for level in stop_loss_prices]
             ),
             showlegend=True,
             legend=dict(
@@ -552,19 +566,22 @@ def register_callbacks(app):
                 Z[i, j] = total_sum_spread
 
         # Create the heatmap, convert numpy types to native Python for plotly
+        before, after = cu.money_affixes(lang, "$")
         heatmap_fig = go.Figure(data=go.Heatmap(
             z=Z.tolist(),
             x=[int(v) for v in percentage_pushed_values],
             y=[str(int(s)) for s in spreads],
             colorscale='Viridis',
             showscale=False,
-            hovertemplate='Push %%: %{x}%<br>Prob Spread: %{y}<br>Expected Value: $%{z:,.2f}<extra></extra>'
+            hovertemplate=(f"{t('rb.push_pct', lang)}: %{{x}}<br>{t('rb.prob_spread', lang)}: %{{y}}<br>"
+                           f"{t('rb.value_x_prob', lang)}: {before}%{{z:,.2f}}{after}<extra></extra>")
         ))
 
         heatmap_fig.update_layout(
+            separators=cu.plotly_separators(lang),
             title=None,
-            xaxis_title='Push %',
-            yaxis_title='Prob. Spread',
+            xaxis_title=t("rb.push_pct", lang),
+            yaxis_title=t("rb.prob_spread", lang),
             yaxis_type='category',
             showlegend=False,
             height=280,

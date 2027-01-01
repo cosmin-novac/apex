@@ -117,7 +117,7 @@ def _eur(v, lang):
 def _figure(r, lang):
     years = r["years"]
     fig = go.Figure()
-    hover = "%{y:,.0f} €" if lang == "de" else "€%{y:,.0f}"
+    hover = cu.plotly_money(lang)
     fig.add_trace(go.Scatter(
         x=years, y=r["owner_net"], mode="lines", name=t("br.line_buy", lang),
         line=dict(color=_BUY, width=2),
@@ -149,8 +149,8 @@ def _figure(r, lang):
                    range=[0, years[-1]]),
         yaxis=dict(title=t("br.net_worth", lang), showgrid=True, gridcolor="#f1f5f9",
                    zeroline=True, zerolinecolor="#e2e8f0",
-                   tickprefix=("€" if lang != "de" else ""),
-                   ticksuffix=(" €" if lang == "de" else ""), separatethousands=True),
+                   tickprefix=cu.money_affixes(lang)[0],
+                   ticksuffix=cu.money_affixes(lang)[1], separatethousands=cu.plotly_separate_thousands(lang)),
         hovermode="x unified",
     )
     return fig

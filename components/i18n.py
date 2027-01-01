@@ -1,10 +1,25 @@
 """
 Internationalisation (i18n) module.
-Provides translations for EN and DE with a simple t(key, lang) lookup.
+Provides translations with a simple t(key, lang) lookup. English and German
+are written in this file, every other language in components/locales/<code>.json.
 """
 
+import json
 import re
+from pathlib import Path
 from urllib.parse import parse_qs
+
+# Every interface language, in the order of the menu, by its own name.
+LANGUAGES: dict[str, str] = {
+    "en": "English",
+    "de": "Deutsch",
+    "es": "Español",
+    "fr": "Français",
+    "it": "Italiano",
+    "nl": "Nederlands",
+    "pl": "Polski",
+    "pt": "Português",
+}
 
 # ── Translation dictionary ─────────────────────────────────────────────
 # Keys use dotted notation: <page/component>.<context>
@@ -65,6 +80,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
                                  "de": "Die gesuchte Seite existiert nicht."},
     "legal.impressum":          {"en": "Legal Notice",              "de": "Impressum"},
     "legal.privacy":            {"en": "Privacy Policy",            "de": "Datenschutz"},
+    "legal.privacy_title":      {"en": "Privacy Policy",            "de": "Datenschutzerklärung"},
+    "legal.back":               {"en": "Back to Apex",              "de": "Zurück zu Apex"},
+    "legal.english_only":       {"en": "This text is available in German and English.",
+                                 "de": "Diesen Text gibt es auf Deutsch und Englisch."},
 
     # ── Auth ────────────────────────────────────────────────────────────
     "au.local_login":           {"en": "Local Login",               "de": "Lokale Anmeldung"},
@@ -93,6 +112,8 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
                                  "de": "Wähle dein bevorzugtes Farbschema"},
     "sm.light":                 {"en": "Light",                    "de": "Hell"},
     "sm.dark":                  {"en": "Dark",                     "de": "Dunkel"},
+    "sm.day_mode":              {"en": "Day mode", "de": "Tagmodus"},
+    "sm.night_mode":            {"en": "Night mode", "de": "Nachtmodus"},
     "sm.done":                  {"en": "Done",                     "de": "Fertig"},
 
     # ── Portfolio Analysis ──────────────────────────────────────────────
@@ -504,6 +525,11 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "rb.total_sum":             {"en": "TOTAL SUM: ${val}",         "de": "GESAMTSUMME: ${val}"},
     "rb.total_sum_prob":        {"en": "TOTAL SUM X PROBABILITY: ${val}",
                                  "de": "GESAMTSUMME × WAHRSCHEINLICHKEIT: ${val}"},
+    "rb.step_n":             {"en": "Step {n}", "de": "Schritt {n}"},
+    "rb.probability":        {"en": "Probability", "de": "Wahrscheinlichkeit"},
+    "rb.sold_step":          {"en": "{step}: {btc} BTC from {band} sold for {usd}", "de": "{step}: {btc} BTC aus {band} für {usd} verkauft"},
+    "rb.sold_end":           {"en": "At the end: {btc} BTC sold for {usd}", "de": "Am Ende: {btc} BTC für {usd} verkauft"},
+    "rb.sold_total":         {"en": "Sold in total: {usd}", "de": "Insgesamt verkauft: {usd}"},
     "rb.push_pct":              {"en": "Push %",                    "de": "Push %"},
     "rb.prob_spread":           {"en": "Prob. Spread",              "de": "Wahrsch.-Verteilung"},
 
@@ -689,6 +715,8 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "rl.sell_when":             {"en": "Sell when",                  "de": "Verkaufen wenn"},
     "rl.join_any":              {"en": "any",                        "de": "eine"},
     "rl.join_all":              {"en": "all",                        "de": "alle"},
+    "rl.default_rule":         {"en": "the price is below the 4-year power law",
+                                 "de": "der Kurs liegt unter dem 4-Jahres-Power-Law"},
     "rl.join_hint":             {"en": "Switch between any and all",
                                  "de": "Zwischen eine und alle wechseln"},
     "rl.buy_empty":             {"en": "nothing yet, describe a buy condition below",
@@ -1012,11 +1040,25 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
 }
 
 
+def _load_locale(lang: str) -> dict:
+    path = Path(__file__).parent / "locales" / f"{lang}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+# {"es": {"texts": {key: text}, "messages": {English sentence: text}}, …}
+# "texts" has the keys of _TRANSLATIONS, "messages" those of _TR_MESSAGES_DE.
+_LOCALES: dict[str, dict] = {
+    lang: _load_locale(lang) for lang in LANGUAGES if lang not in ("en", "de")
+}
+
+
 def t(key: str, lang: str = "de") -> str:
     """Look up a translation. Falls back to English, then to the key itself."""
     entry = _TRANSLATIONS.get(key)
     if entry is None:
         return key
+    if lang in _LOCALES:
+        return _LOCALES[lang]["texts"].get(key, entry.get("en", key))
     return entry.get(lang, entry.get("en", key))
 
 
@@ -1129,18 +1171,23 @@ _TR_MESSAGES_DE: dict[str, str] = {
 }
 
 
+# "3 of 39"
+_OF = {"de": "von", "es": "de", "fr": "sur", "it": "di", "nl": "van", "pl": "z", "pt": "de"}
+
+
 def tr_message(text: str, lang: str = "de") -> str:
     """A message from tr_api in the reader's language.
 
     Text without a translation (a raw exception, a count) comes back as it is.
     """
-    if lang != "de" or not text:
+    if lang == "en" or not text:
         return text
-    if text in _TR_MESSAGES_DE:
-        return _TR_MESSAGES_DE[text]
+    messages = _TR_MESSAGES_DE if lang == "de" else _LOCALES[lang]["messages"]
+    if text in messages:
+        return messages[text]
     # "3/39 positions" and "3 of 39" from the progress line.
-    text = re.sub(r"^(\d+/\d+) positions$", r"\1 Positionen", text)
-    return re.sub(r"^(\d+) of (\d+)$", r"\1 von \2", text)
+    text = re.sub(r"^(\d+/\d+) positions$", rf"\1 {t('tr.positions', lang)}", text)
+    return re.sub(r"^(\d+) of (\d+)$", rf"\1 {_OF.get(lang, '/')} \2", text)
 
 
 def get_lang_from_search(search: str = ""):
@@ -1149,15 +1196,15 @@ def get_lang_from_search(search: str = ""):
         lang = parse_qs((search or "").lstrip("?")).get("lang", [None])[0]
     except Exception:
         return None
-    return lang if lang in ("en", "de") else None
+    return lang if lang in LANGUAGES else None
 
 
 def get_lang(lang_data) -> str:
     """Extract language string from a dcc.Store data value."""
     if isinstance(lang_data, dict):
         lang = lang_data.get("lang")
-        if lang in ("en", "de"):
+        if lang in LANGUAGES:
             return lang
-    if isinstance(lang_data, str) and lang_data in ("en", "de"):
+    if isinstance(lang_data, str) and lang_data in LANGUAGES:
         return lang_data
     return "de"

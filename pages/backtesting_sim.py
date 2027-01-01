@@ -573,7 +573,7 @@ def layout(lang="en"):
                                 dcc.DatePickerSingle(
                                     id="input-starting-date",
                                     date='2018-01-01',
-                                    display_format="DD/MM/YYYY",
+                                    display_format=date_picker_format(lang),
                                     className="compact-date"
                                 ),
                             ], width=6),
@@ -643,8 +643,8 @@ def layout(lang="en"):
                         id="loading-graph",
                         type="circle",
                         children=dcc.Graph(id='backtesting-graph', className="chart-container",
-                                            config={"displayModeBar": False, "displaylogo": False,
-                                                    "responsive": True}),
+                                            config=graph_config(lang, displayModeBar=False, displaylogo=False,
+                                                                responsive=True)),
                     ),
                 ], style={"padding": "0 4px 0 4px", "position": "relative"}),
             ], className="card-modern mb-3"),
@@ -980,18 +980,20 @@ def _to_list(s):
     return list(s)
 
 
-def _price_fig(asset_ticker, data, scale="linear"):
+def _price_fig(asset_ticker, data, scale="linear", lang="en"):
     """Build a simple price-only chart for *asset_ticker*."""
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=_to_list(data.index), y=_to_list(data['price']), mode='lines',
-        name=f'{asset_ticker} Price',
+        name=f"{asset_ticker}: {t('bt.price', lang)}",
         line=dict(color='#6366f1', width=2),
     ))
     fig.update_layout(
         title=dict(text=asset_ticker, font=dict(size=14)),
-        xaxis_title='Date',
-        yaxis_title='Price',
+        separators=plotly_separators(lang),
+        xaxis_title=t("bt.date", lang),
+        yaxis_title=t("bt.price", lang),
+        yaxis_hoverformat=",.2f",
         yaxis_type=scale,
         **_CHART_LAYOUT,
     )
@@ -1033,7 +1035,7 @@ def register_callbacks(app):
             data = _download_asset(ticker)
         if data is None or data.empty or 'price' not in data.columns:
             return ticker, _error_fig(t("bt.no_data_error", lang).format(ticker=ticker))
-        return ticker, _price_fig(display_name, data, scale or "linear")
+        return ticker, _price_fig(display_name, data, scale or "linear", lang)
     
     @app.callback(
         [Output('backtesting-table', 'data'),
@@ -1091,7 +1093,7 @@ def register_callbacks(app):
         # All three lines start on the same trading day.
         period = data_from(data, start_date)
         if period.empty:
-            last_day = data.index[-1].strftime("%d.%m.%Y" if lang == "de" else "%Y-%m-%d")
+            last_day = fmt_date(data.index[-1], lang)
             return [], [], _error_fig(t("bt.err_start_date", lang).format(date=last_day))
 
         # Run strategy
@@ -1107,7 +1109,7 @@ def register_callbacks(app):
         dca = monthly_dca_strategy(period, starting_investment)
 
         # Build figure, price trace on left Y-axis (y1)
-        fig = _price_fig(display_name, data, scale or "linear")
+        fig = _price_fig(display_name, data, scale or "linear", lang)
 
         # Strategy value traces on RIGHT Y-axis (y2) so they don't
         # squish the price trace into a flat line.
@@ -1142,10 +1144,9 @@ def register_callbacks(app):
 
         # Configure the secondary Y-axis
         fig.update_layout(
-            separators=plotly_separators(lang),
             title=dict(text=f"{display_name}: {t('bt.backtest_results', lang)}", font=dict(size=14)),
-            yaxis_title=t("bt.price", lang),
             yaxis2=dict(
+                hoverformat=",.2f",
                 title=t("bt.portfolio_value_usd", lang),
                 overlaying='y',
                 side='right',
