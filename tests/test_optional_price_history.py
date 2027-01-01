@@ -38,7 +38,8 @@ def test_cache_only_returns_the_cache_and_fetches_nothing(monkeypatch, tmp_path)
     def _boom(*a, **k):
         raise AssertionError("cache-only must not reach the network")
 
-    monkeypatch.setattr(portfolio_history, "get_crypto_prices_coingecko", _boom)
+    monkeypatch.setattr(portfolio_history.price_sources, "yahoo_closes", _boom)
+    monkeypatch.setattr(portfolio_history.price_sources, "coingecko_closes", _boom)
 
     wanted = [datetime(2026, 1, 5), datetime(2026, 1, 6), datetime(2026, 1, 7)]
     got = portfolio_history.get_prices_for_dates(

@@ -86,7 +86,7 @@ All cached data is stored in `~/.pytr/` directory:
 | `transactions_cache.json` | Full transaction history (for delta loading) | `tr_api.py` | `tr_api.py` |
 | `instrument_cache.json` | ISIN → name/type/imageId mapping | `tr_api.py` | `tr_api.py` |
 | `price_cache_eur.json` | Historical prices: `{isin: {date: price}}` | `portfolio_history.py` | `portfolio_history.py` |
-| `isin_symbol_cache.json` | ISIN → Yahoo ticker mapping | `portfolio_history.py` | `portfolio_history.py` |
+| `yahoo_symbols.json` | ISIN → Yahoo ticker mapping | `portfolio_history.py` | `portfolio_history.py` |
 | `benchmark_cache_eur.json` | Benchmark index prices | `benchmark_data.py` | `portfolio_analysis.py` |
 | `price_sources.json` | `{isin: {source, symbol, currency}}` of the daily closes | `portfolio_history.py` | `portfolio_history.py` |
 | `fx_cache.json` | Daily exchange rates: `{currency: {date: units per euro}}` | `fx_rates.py` | `fx_rates.py` |
@@ -249,31 +249,33 @@ positionHistories = {
 
 ## 5. Price Data Sources
 
-### 5.1 Yahoo Finance (Primary)
+Code: `components/price_sources.py` (reading the answers, finding symbols),
+`TRConnection._load_daily_closes` (the request to Trade Republic) and
+`get_prices_for_dates` in `components/portfolio_history.py` (what is held, what
+is missing). Every source is asked only for what the one before does not have.
 
-Used by `portfolio_history.py` for historical prices. Requires ISIN → ticker mapping.
+| Order | Source | Covers | Limits |
+|-------|--------|--------|--------|
+| 1 | Trade Republic, `aggregateHistoryLight` with a daily resolution | everything it trades: shares, ETFs, bonds, certificates, crypto, also delisted securities. In euro, adjusted for splits, not for dividends | about 5 years |
+| 2 | Yahoo Finance | the time before that, and days Trade Republic did not answer for | no list of ISINs, no bonds, few young coins |
+| 3 | CoinGecko | crypto Yahoo does not have | 365 days without an account |
+| 4 | The user's own trades | always there | steps between trades, marked as old prices |
 
-| Instrument Type | Lookup Method | Example |
-|-----------------|---------------|---------|
-| US Stocks | Hardcoded mapping | US5949181045 → MSFT |
-| EU/UK Stocks | OpenFIGI API → Yahoo ticker | DE0007164600 → SAP.DE |
-| ETFs | ISIN directly | IE00B4L5Y983 works as-is |
-| Crypto | NOT SUPPORTED | XF000BTC0017 → no data |
-
-### 5.2 Known No-Data ISINs
-
-These ISINs have no Yahoo Finance data (defined in `NO_YAHOO_DATA`):
-- `CA2985962067` - Eureka Lithium (small-cap)
-- `XF000BTC0017` - Bitcoin (TR crypto)
-- `XF000ETH0019` - Ethereum (TR crypto)
-- `XF000SOL0012` - Solana (TR crypto)
-- `XF000XRP0018` - XRP (TR crypto)
-- `IE0007UPSEA3` - iBonds (bond ETF)
-
-### 5.3 Currency Conversion
-
-All prices are converted to EUR using live FX rates from Yahoo:
-- `EURUSD=X`, `JPYEUR=X`, `HKDEUR=X`, `GBPEUR=X`, `DKKEUR=X`
+- The exchange is `LSX`, for crypto `BHS`. When there is no answer, the
+  instrument's own list of exchanges decides. Exchanges outside the euro area
+  are never asked, because their prices are not in euro.
+- A split is normally part of the closes already. Where it is not, the closes
+  before it are divided (`unadjusted_before`).
+- Single days that jump away by half and are back the next day are dropped.
+- Bonds are quoted in percent of their nominal value and divided by 100.
+- A Yahoo symbol comes from the fixed list, Yahoo's ISIN search or OpenFIGI. It
+  counts only when it delivers prices, and when these are within 5 % of the
+  ones already held for the same days. "Nothing found" is asked again after a
+  week, a failed request at once.
+- Yahoo prices are converted with the exchange rate of their day
+  (`components/fx_rates.py`). Without a rate or a currency there is no price.
+- The short name of a coin is part of its ISIN (`XF000LINK010`). Other coins use
+  the same short names, so an unchecked Yahoo symbol has to fit known prices.
 
 ---
 
@@ -387,7 +389,6 @@ After making changes, verify:
 ## 11. Future Improvements
 
 1. **Better instrumentType detection**: Could use TR's `instrument_details` API during sync if connection is available
-2. **Crypto price support**: Add CoinGecko or similar API for crypto prices
 3. **Caching improvements**: Add TTL-based invalidation
 4. **Error handling**: Better feedback when Yahoo Finance fails for an instrument
 
@@ -397,9 +398,7 @@ After making changes, verify:
 
 See `portfolio_history.py` for complete mappings:
 - `US_STOCK_TICKERS` - US stocks (must use explicit ticker, Yahoo can't lookup US ISINs)
-- `FOREIGN_STOCK_TICKERS` - Non-US stocks with currency info
-- `ETF_ISIN_CURRENCY` - ETFs that work with ISIN directly
-- `NO_YAHOO_DATA` - ISINs with no price data available
+- `FOREIGN_STOCK_TICKERS` - Non-US stocks
 
 ---
 

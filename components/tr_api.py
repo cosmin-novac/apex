@@ -25,6 +25,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 
 # Instrument names, ISINs and amounts never go into a log line.
 from core.log_privacy import anon
+from components import price_sources
 from core.visit_stats import sync_reporter
 
 # Minimum seconds between Trade Republic syncs.
@@ -32,7 +33,7 @@ from core.visit_stats import sync_reporter
 MIN_SYNC_INTERVAL_SECONDS = 6 * 60 * 60  # 6 hours
 
 # pytr imports
-from pytr.api import TradeRepublicApi
+from pytr.api import TradeRepublicApi, TradeRepublicError
 from pytr.utils import get_logger
 from pytr.timeline import Timeline
 from pytr.event import Event
@@ -2115,6 +2116,109 @@ class TRConnection:
         except (ValueError, AttributeError):
             return None
 
+    async def _ask_many(self, requests: Dict[Any, Dict], idle: float = 10.0,
+                        at_once: int = 20) -> Dict[Any, Any]:
+        """{key: answer} for {key: request}, several under way at a time.
+
+        Trade Republic leaves a question about an unknown exchange unanswered,
+        so silence ends the wait. Whatever has no answer is missing from the
+        result.
+        """
+        answers, waiting, queue = {}, {}, list(requests.items())
+        while queue or waiting:
+            try:
+                while queue and len(waiting) < at_once:
+                    key, payload = queue.pop(0)
+                    sub_id = await asyncio.wait_for(self.api.subscribe(payload), timeout=15.0)
+                    waiting[sub_id] = key
+            except Exception as exc:
+                log.warning("Trade Republic stopped accepting requests: %s", type(exc).__name__)
+                break
+            try:
+                sub_id, _, response = await asyncio.wait_for(self.api.recv(), timeout=idle)
+            except asyncio.TimeoutError:
+                silent = list(waiting)
+                waiting.clear()
+                if not all([await self._unsubscribe_quietly(sub) for sub in silent]) or not answers:
+                    break
+                continue
+            except TradeRepublicError as exc:
+                waiting.pop(exc.subscription_id, None)
+                continue
+            except Exception as exc:
+                log.warning("Trade Republic answers ended: %s", type(exc).__name__)
+                break
+            key = waiting.pop(sub_id, None)
+            if key is not None:
+                answers[key] = response
+            if not await self._unsubscribe_quietly(sub_id):
+                break
+        return answers
+
+    async def _load_daily_closes(self, transactions: List[Dict], positions: List[Dict]) -> int:
+        """Get the daily closes of every security ever held from Trade Republic.
+
+        They go into the price cache, where the position histories pick them
+        up. What Trade Republic has no answer for is left to the other sources
+        (see price_sources.py). Returns how many securities got closes.
+        """
+        from components.portfolio_history import (
+            extract_isin_from_icon, last_trade_republic_days, set_isin_mappings,
+            store_trade_republic_closes)
+
+        set_isin_mappings(positions)
+        bonds = {p.get("isin") for p in positions if p.get("instrumentType") == "bond"}
+        isins = dict.fromkeys(p["isin"] for p in positions if p.get("isin"))
+        for txn in transactions:
+            isin = extract_isin_from_icon(txn.get("icon") or "", txn.get("title"))
+            if isin:
+                isins[isin] = None
+                if "bondissuer" in str(txn.get("icon")):
+                    bonds.add(isin)
+        if not self.api or not isins:
+            return 0
+
+        # Where each one trades and what it is. Shares and ETFs are on the
+        # first exchange anyway, so only the silent ones are looked up later.
+        held = last_trade_republic_days(isins)
+        ranges = {isin: price_sources.range_since(held.get(isin)) for isin in isins}
+        exchange = {isin: price_sources.exchanges_of(None, isin)[0] for isin in isins}
+        done = set()
+
+        async def load(wanted):
+            answers = await self._ask_many({
+                isin: price_sources.history_request(isin, exchange[isin], ranges[isin])
+                for isin in wanted})
+            closes = {}
+            for isin, answer in answers.items():
+                series = price_sources.read_history(answer, isin in bonds)
+                if series is not None:
+                    closes[isin] = (series, exchange[isin], ranges[isin] == "5y")
+            again = store_trade_republic_closes(closes) if closes else []
+            done.update(set(closes) - set(again))
+            return again
+
+        again = await load(list(isins))
+        silent = [isin for isin in isins if isin not in done and isin not in again]
+        if silent:
+            details = await self._ask_many(
+                {isin: {"type": "instrument", "id": isin} for isin in silent})
+            for isin, instrument in details.items():
+                if not isinstance(instrument, dict):
+                    continue
+                if str(instrument.get("typeId") or "").lower() == "bond":
+                    bonds.add(isin)
+                others = [e for e in price_sources.exchanges_of(instrument, isin)
+                          if e != exchange[isin]]
+                if others:
+                    exchange[isin] = others[0]
+                    again.append(isin)
+        if again:
+            ranges.update(dict.fromkeys(again, "5y"))
+            await load(again)
+        log.info("Daily closes from Trade Republic for %s of %s securities", len(done), len(isins))
+        return len(done)
+
     def _build_position_histories_from_transactions(
         self, transactions: List[Dict], positions: List[Dict],
         market_prices: bool = True,
@@ -2167,6 +2271,7 @@ class TRConnection:
         isins_with_transactions = set()
         all_dates = set()
         by_isin: Dict[str, List[Dict]] = {}
+        first_trade: Dict[str, str] = {}
         
         for txn in transactions:
             subtitle = txn.get("subtitle", "")
@@ -2183,6 +2288,7 @@ class TRConnection:
             by_isin.setdefault(isin, []).append(txn)
             if subtitle in BUY_SUBTITLES or subtitle in SELL_SUBTITLES:
                 isins_with_transactions.add(isin)
+                first_trade[isin] = min(first_trade.get(isin, "9999"), timestamp[:10])
                 try:
                     date = datetime.fromisoformat(timestamp.replace("+0000", "+00:00")).replace(tzinfo=None)
                     all_dates.add(date.date())
@@ -2221,20 +2327,32 @@ class TRConnection:
             known_prices = isin_prices.get(isin, {})
             # …merged with daily EUR market closes (disk-cached, delta-fetched;
             # empty for instruments without external data, e.g. some bonds).
+            # Trade Republic's closes reach back about five years. Days before
+            # them only matter if this security was held then.
+            covered = (price_source(isin) or {}).get("from")
+            needed = min(covered, first_trade[isin]) if covered else ""
             try:
-                closes = get_prices_for_dates(isin, name, weekday_dts,
-                                              cache_only=not market_prices)
+                closes = get_prices_for_dates(
+                    isin, name, [d for d in weekday_dts if d.strftime("%Y-%m-%d") >= needed],
+                    cache_only=not market_prices)
             except Exception as exc:
                 log.warning(f"  Market prices unavailable for {anon(name)}: {exc}")
                 closes = {}
+            # A bond trade has no price of its own, 1.0 stands for its nominal
+            # value there. Next to real closes that would be a jump.
+            if closes and (pos.get('instrumentType') == 'bond'
+                           or any('bondissuer' in str(x.get('icon')) for x in by_isin[isin])):
+                known_prices = {}
             # Everything in today's shares: a price paid before a split is
             # divided by it. So are stored closes that end before the split.
             last_close = max(closes, default="")
             for split_day, factor in share_ledger(by_isin.get(isin, []))["splits"]:
                 known_prices = {d: p / factor if d < split_day else p
                                 for d, p in known_prices.items()}
-                if last_close < split_day:
-                    closes = {d: p / factor for d, p in closes.items()}
+                since = (split_day if last_close < split_day
+                         else price_sources.unadjusted_before(closes, split_day, factor))
+                if since:
+                    closes = {d: p / factor if d < since else p for d, p in closes.items()}
 
             # Execution prices win on their own dates, unless the same-day
             # market close says the raw price is from before a stock split.
@@ -2326,7 +2444,7 @@ class TRConnection:
                 return series[days[max(at, 0)]] if days else None
 
             trades = fill_missing_shares(
-                share_ledger(txns, is_bond), held_now.get(isin, 0.0), price_on)
+                share_ledger(txns, is_bond, price_on), held_now.get(isin, 0.0), price_on)
             steps, quantity = {}, 0.0
             for day, shares, _ in trades:
                 quantity = max(0.0, quantity + shares)
@@ -3301,6 +3419,11 @@ class TRConnection:
             # Build per-position price histories from TRANSACTION PRICES (PRIMARY)
             self._write_progress(75, "Price history", "Building price histories…")
             log.info("Building per-position price histories from transaction prices...")
+            if detailed_history:
+                try:
+                    await self._load_daily_closes(transactions, enriched_positions)
+                except Exception as e:
+                    log.warning("Daily closes from Trade Republic failed: %s", type(e).__name__)
             position_histories = self._build_position_histories_from_transactions(
                 transactions, enriched_positions, market_prices=detailed_history
             )
