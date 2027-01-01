@@ -161,6 +161,20 @@ def test_a_split_replaces_everything_held(market):
     assert set(ph.get_prices_for_dates(STOXX, "X", days).values()) == {100.0}
 
 
+@pytest.mark.parametrize("adjusted", [True, False])
+def test_a_split_counts_once_whether_the_closes_know_it_or_not(callbacks, market, adjusted):  # noqa: F811
+    # 4:1 two hundred days ago, booked three days later. Nothing gained.
+    old = 100.0 if adjusted else 400.0
+    api = TradeRepublic({STOXX: lambda ago: old if ago > 200 else 100.0})
+    bookings = [deposit(401, 10000), book(400, "X", "Kauforder", -10000, 25, STOXX),
+                book(197, "X", "Aktiensplit", 0, 75, STOXX)]
+    held = [position(STOXX, 100, 10000, 100)]
+    load(api, bookings, held)
+    payload = sync(bookings, held)
+    assert {r["value"] for r in json.loads(payload)["data"]["history"]} == {10000.0}
+    assert_cells(mine(callbacks, payload), FLAT)
+
+
 def test_a_delisted_share_keeps_its_prices_and_gets_no_new_ones(market):
     api = TradeRepublic({ROCHE: lambda ago: 300.0 if ago >= 200 else None})
     load(api, [book(600, "Roche", "Kauforder", -300, 1, ROCHE)], [])

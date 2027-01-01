@@ -13,6 +13,7 @@
 """
 
 import logging
+import math
 import re
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
@@ -259,6 +260,26 @@ def drop_spikes(closes: pd.Series) -> pd.Series:
     jumps = (before > 1.5) | (before < 1 / 1.5)
     back = (after > 0.8) & (after < 1.25)
     return closes[~(jumps & back)]
+
+
+def unadjusted_before(closes: Dict[str, float], split_day: str, factor: float) -> Optional[str]:
+    """The day before which *closes* still count the shares of before a split.
+
+    Closes are adjusted for splits as a rule, then the split leaves no trace.
+    For a few securities Trade Republic does not do that, and the close falls
+    by the factor of the split. None when the closes are fine. Small factors
+    are left alone, an ordinary day can look like them.
+    """
+    if 1 / 1.5 < factor < 1.5:
+        return None
+    middle = datetime.strptime(split_day, "%Y-%m-%d")
+    first, last = ((middle + timedelta(days=n)).strftime("%Y-%m-%d") for n in (-14, 7))
+    days = [d for d in sorted(closes) if first <= d <= last]
+    jumps = [(abs(math.log(closes[a] / closes[b] / factor)), b) for a, b in zip(days, days[1:])]
+    if not jumps:
+        return None
+    distance, day = min(jumps)
+    return day if distance < abs(math.log(factor)) / 2 else None
 
 
 def fits(closes: pd.Series, known: Dict[str, float]) -> Optional[bool]:

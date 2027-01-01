@@ -264,6 +264,9 @@ is missing). Every source is asked only for what the one before does not have.
 - The exchange is `LSX`, for crypto `BHS`. When there is no answer, the
   instrument's own list of exchanges decides. Exchanges outside the euro area
   are never asked, because their prices are not in euro.
+- A split is normally part of the closes already. Where it is not, the closes
+  before it are divided (`unadjusted_before`).
+- Single days that jump away by half and are back the next day are dropped.
 - Bonds are quoted in percent of their nominal value and divided by 100.
 - A Yahoo symbol comes from the fixed list, Yahoo's ISIN search or OpenFIGI. It
   counts only when it delivers prices, and when these are within 5 % of the

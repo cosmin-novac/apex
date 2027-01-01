@@ -2282,8 +2282,10 @@ class TRConnection:
             for split_day, factor in share_ledger(by_isin.get(isin, []))["splits"]:
                 known_prices = {d: p / factor if d < split_day else p
                                 for d, p in known_prices.items()}
-                if last_close < split_day:
-                    closes = {d: p / factor for d, p in closes.items()}
+                since = (split_day if last_close < split_day
+                         else price_sources.unadjusted_before(closes, split_day, factor))
+                if since:
+                    closes = {d: p / factor if d < since else p for d, p in closes.items()}
 
             # Execution prices win on their own dates, unless the same-day
             # market close says the raw price is from before a stock split.
