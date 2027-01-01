@@ -85,6 +85,7 @@ def read_history(response: Optional[Dict], is_bond: bool = False) -> Optional[pd
         series = series[series.index < pd.Timestamp(datetime.now().date())]
     if not len(series):
         return None
+    series = drop_spikes(series)
     # Bonds are quoted in percent of their nominal value.
     if is_bond and series.median() > 10:
         series = series / 100.0
@@ -251,7 +252,8 @@ def yahoo_closes(symbol: str, start, end) -> Tuple[Optional[pd.Series], str]:
 def drop_spikes(closes: pd.Series) -> pd.Series:
     """Without closes that jump away by half and are back the next day.
 
-    Yahoo mixes up pence and pounds on single days of some London listings.
+    Yahoo mixes up pence and pounds on single days of some London listings, and
+    Trade Republic has a few single days like that as well.
     """
     before, after = closes / closes.shift(1), closes.shift(-1) / closes.shift(1)
     jumps = (before > 1.5) | (before < 1 / 1.5)

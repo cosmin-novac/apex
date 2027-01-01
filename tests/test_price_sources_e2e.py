@@ -182,9 +182,30 @@ def test_trade_republic_and_yahoo_together_cover_old_portfolios(callbacks, marke
     values = {r["date"]: r["value"] for r in json.loads(payload)["data"]["history"]}
     assert values[day(2100)] == 5000 and values[day(1900)] == 10000
     source = source_of(payload, STOXX)
-    assert source["source"] == "traderepublic" and source["earlier"]["symbol"] == "MEUD.PA"
+    assert source["source"] == "traderepublic" and source["others"]["symbol"] == "MEUD.PA"
     shown = text(callbacks["update_comparison_table"](payload, [], "de"))
-    assert "Trade Republic (LSX), vor dem" in shown and "Yahoo Finance (MEUD.PA)" in shown
+    assert "Trade Republic (LSX), fehlende Tage von Yahoo Finance (MEUD.PA)" in shown
+
+
+def test_a_gap_in_the_closes_of_trade_republic_is_filled(market):
+    market["ETC-EUR"] = lambda ago: 20.0
+    etc = "XF000ETC0014"
+    load(TradeRepublic({etc: lambda ago: None if 300 > ago > 100 else 20.1}),
+         [book(600, "ETC", "Kauforder", -300, 1, etc)], [])
+    days = business_days(600, 1)
+    prices = ph.get_prices_for_dates(etc, "ETC", days)
+    assert len(prices) == len(days)
+    assert {prices[d.strftime("%Y-%m-%d")] for d in business_days(280, 110)} == {20.0}
+
+
+def test_a_single_wrong_close_of_trade_republic_does_not_count(callbacks, market):  # noqa: F811
+    wrong = next(ago for ago in range(365, 360, -1)
+                 if (TODAY - timedelta(days=ago)).weekday() < 5)
+    api = TradeRepublic({STOXX: lambda ago: 400.0 if ago == wrong else 100.0})
+    bookings = [deposit(401, 10000), book(400, "X", "Kauforder", -10000, 100, STOXX)]
+    held = [position(STOXX, 100, 10000, 100)]
+    load(api, bookings, held)
+    assert_cells(mine(callbacks, sync(bookings, held)), FLAT)
 
 
 def test_silence_of_trade_republic_leaves_it_to_yahoo(market):

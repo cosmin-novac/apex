@@ -40,8 +40,8 @@ CACHE_DIR = Path.home() / ".pytr"
 PRICE_CACHE_FILE = CACHE_DIR / "price_cache_eur.json"
 # {isin: {"source", "symbol", "currency"}}: where those closes come from.
 # The source "none" means nobody has prices for it. Closes from Trade Republic
-# also carry "from" and "until", the days its answer covers, and "earlier",
-# the source of the days before that.
+# also carry "from" and "until", the days its answer covers, and "others", the
+# source of the days it does not have.
 PRICE_SOURCE_FILE = CACHE_DIR / "price_sources.json"
 PORTFOLIO_HISTORY_CACHE_FILE = CACHE_DIR / "portfolio_history_cache.json"
 # {isin: {"symbol", "asked"}}: the Yahoo symbol that delivered prices, or None
@@ -310,7 +310,7 @@ def store_trade_republic_closes(answers: Dict[str, Tuple[pd.Series, str, bool]])
                 if not held:
                     source = {}
                 elif not from_tr:
-                    source = {"earlier": source}
+                    source = {"others": source}
             cache[isin] = {**held, **fresh}
             sources[isin] = {**source, "source": "traderepublic", "symbol": exchange,
                              "currency": "EUR", "until": today,
@@ -446,10 +446,14 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
     source = price_source(isin) or {}
     from_tr = source.get("source") == "traderepublic"
     result = {d: held[d] for d in date_strs if d in held}
-    missing = [d for d in date_strs if d not in held
-               and not (from_tr and source["from"] <= d <= source["until"])]
-    if from_tr and _days_ago(source.get("earlier_asked")) < 30:
-        missing = [d for d in missing if d > source["until"]]
+    missing = [d for d in date_strs if d not in held]
+    if from_tr:
+        # After its last close a security was delisted, nobody has more. The
+        # days before the first close and longer gaps are asked for elsewhere,
+        # but not in every sync.
+        asked = _days_ago(source.get("others_asked")) < 30
+        last = max(held, default="")
+        missing = [d for d in missing if d > source["until"] or (d < last and not asked)]
     if not missing or cache_only:
         return result
 
@@ -457,11 +461,13 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
     # A few weeks more on both sides show whether the new prices fit the held.
     start = datetime.strptime(missing[0], "%Y-%m-%d") - timedelta(days=40)
     end = datetime.strptime(missing[-1], "%Y-%m-%d") + timedelta(days=40)
+    if from_tr:
+        end = datetime.now() + timedelta(days=1)
     found, answered = _closes_from_the_web(isin, held, from_tr, start, end)
 
     if found is None:
-        if answered and from_tr and missing[0] < source["from"]:
-            _save_price_source(isin, **{**source, "earlier_asked": datetime.now().strftime("%Y-%m-%d")})
+        if answered and from_tr and missing[0] < source["until"]:
+            _save_price_source(isin, **{**source, "others_asked": datetime.now().strftime("%Y-%m-%d")})
         elif answered and not held:
             _save_price_source(isin, source="none", symbol="", currency="")
         return result
@@ -489,10 +495,10 @@ def get_prices_for_dates(isin: str, name: str, dates: List[datetime],
                 new[date_str] = result[date_str]
     if from_tr:
         entry = dict(source)
-        if missing[0] < source["from"]:
-            entry["earlier_asked"] = today
-        if any(d < source["from"] for d in new):
-            entry["earlier"] = origin
+        if missing[0] < source["until"]:
+            entry["others_asked"] = today
+        if new:
+            entry["others"] = origin
         _save_price_source(isin, **entry)
     else:
         _save_price_source(isin, **origin)

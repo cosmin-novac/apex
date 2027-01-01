@@ -692,11 +692,11 @@ def calculation_details(data, windows, last_date, last_closes, lang):
         currency = fx_rates.main_currency(source.get("currency") or "EUR")[0]
         currencies.append(currency)
         label = _source_name(source, lang)
-        earlier = source.get("earlier")
-        if earlier and source.get("from"):
-            currencies.append(fx_rates.main_currency(earlier.get("currency") or "EUR")[0])
-            label = t("pa.calc_source_before", lang).format(
-                source=label, day=day(source["from"]), earlier=_source_name(earlier, lang))
+        others = source.get("others")
+        if others:
+            currencies.append(fx_rates.main_currency(others.get("currency") or "EUR")[0])
+            label = t("pa.calc_source_others", lang).format(
+                source=label, others=_source_name(others, lang))
         securities.append([pos.get("name") or pos.get("isin"), label, currency,
                            day(held.get("lastClose"))])
 
