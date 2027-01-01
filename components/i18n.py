@@ -972,6 +972,10 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
                                 "de": "Benutzt in den letzten 30 Tagen"},
     "stats.of_visits":        {"en": "Visits in total: {n}",
                                 "de": "Besuche insgesamt: {n}"},
+    "stats.synced":           {"en": "Portfolio synced: {n}",       "de": "Portfolio synchronisiert: {n}"},
+    "stats.did_sync":         {"en": "Sync",                        "de": "Sync"},
+    "stats.sync_since":       {"en": "People who sync have been counted since {date}.",
+                                "de": "Personen, die synchronisieren, zählt Apex seit dem {date}."},
     "stats.did_use":          {"en": "Used Apex",
                                 "de": "Apex benutzt"},
     "stats.only_opened":      {"en": "Only opened it",
@@ -992,8 +996,8 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "stats.table":             {"en": "Show as a table",             "de": "Als Tabelle anzeigen"},
     "stats.empty":             {"en": "Nobody has been counted yet.", "de": "Bisher wurde niemand gezählt."},
     "stats.since":             {"en": "First visit counted on {date}.", "de": "Erster gezählter Besuch am {date}."},
-    "stats.note":             {"en": "Each person counts once per day. Someone who comes on three days is three visits. Apex counts as used once somebody clicks a control or types something on a page other than the home page. Most bots do not do that. Visits from this browser are no longer counted.",
-                                "de": "Jede Person zählt einmal pro Tag. Wer an drei Tagen kommt, ergibt drei Besuche. Als benutzt zählt Apex, sobald jemand auf einer Seite außer der Startseite ein Bedienelement anklickt oder etwas eingibt. Die meisten Bots machen das nicht. Besuche aus diesem Browser zählen ab jetzt nicht mehr mit."},
+    "stats.note":             {"en": "Each person counts once per day. Someone who comes on three days is three visits. Apex counts as used once somebody clicks a control or types something on a page other than the home page, or syncs their portfolio. Most bots do not do that. Visits from this browser are no longer counted.",
+                                "de": "Jede Person zählt einmal pro Tag. Wer an drei Tagen kommt, ergibt drei Besuche. Als benutzt zählt Apex, sobald jemand auf einer Seite außer der Startseite ein Bedienelement anklickt, etwas eingibt oder das Portfolio synchronisiert. Die meisten Bots machen das nicht. Besuche aus diesem Browser zählen ab jetzt nicht mehr mit."},
 
     # ── Landlord landing page (/mieteingangskontrolle) ─────────────────
     # Monitoring row labels

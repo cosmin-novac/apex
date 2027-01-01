@@ -141,11 +141,14 @@ def _dashboard(lang: str) -> Response:
     days = [(last - timedelta(days=n)).isoformat() for n in range(29, -1, -1)]
     visits = [totals.get(day, {}).get("visits", 0) for day in days]
     used = [visit_stats.used(totals.get(day, {})) for day in days]
+    syncs = [totals.get(day, {}).get("syncs") for day in days]
+    sync_days = [day for day, n in zip(days, syncs) if n is not None]
     estimated = [day for day in days if day in totals and "used" not in totals[day]]
 
     tiles = "".join(
         f'<div class="card tile"><span>{tx(key)}</span><strong>{num(sum(used[-n:]))}</strong>'
-        f'<br><em>{tx("stats.of_visits").format(n=num(sum(visits[-n:])))}</em></div>'
+        f'<br><em>{tx("stats.of_visits").format(n=num(sum(visits[-n:])))}</em>'
+        f'<br><em>{tx("stats.synced").format(n=num(sum(s or 0 for s in syncs[-n:])))}</em></div>'
         for key, n in (("stats.today", 1), ("stats.last_7", 7), ("stats.last_30", 30)))
 
     top = max(visits) or 1
@@ -155,8 +158,9 @@ def _dashboard(lang: str) -> Response:
         + (f'<b style="height:{100 * u / top:.1f}%"></b>' if u else "")
         + f'<span>{_fmt_day(day, lang)}: {tx("stats.tip").format(used=num(u), n=num(n))}</span></div>'
         for day, n, u in zip(days, visits, used))
-    rows = "".join(f"<tr><td>{_fmt_day(day, lang)}</td><td>{num(u)}</td><td>{num(n)}</td></tr>"
-                   for day, n, u in reversed(list(zip(days, visits, used))))
+    rows = "".join(f"<tr><td>{_fmt_day(day, lang)}</td><td>{num(u)}</td><td>{num(n)}</td>"
+                   f"<td>{'-' if s is None and n else num(s or 0)}</td></tr>"
+                   for day, n, u, s in reversed(list(zip(days, visits, used, syncs))))
     legend = (f'<div class="legend"><span><i></i>{tx("stats.did_use")}</span>'
               f'<span><i class="rest"></i>{tx("stats.only_opened")}</span></div>')
     chart = (
@@ -166,7 +170,8 @@ def _dashboard(lang: str) -> Response:
         f'<div class="ends"><span>{_fmt_day(days[0], lang)}</span>'
         f"<span>{_fmt_day(days[-1], lang)}</span></div></div>"
         f'<details><summary>{tx("stats.table")}</summary><table><tr><th>{tx("stats.day")}</th>'
-        f'<th>{tx("stats.did_use")}</th><th>{tx("stats.visitors")}</th></tr>{rows}</table></details></section>')
+        f'<th>{tx("stats.did_use")}</th><th>{tx("stats.visitors")}</th>'
+        f'<th>{tx("stats.did_sync")}</th></tr>{rows}</table></details></section>')
 
     pages = []
     for page in visit_stats.PAGES:
@@ -187,20 +192,12 @@ def _dashboard(lang: str) -> Response:
              if totals else tx("stats.empty"))
     if estimated:
         since += " " + tx("stats.at_least").format(date=_fmt_day(estimated[-1], lang))
+    if sync_days and sync_days[0] != next(iter(totals)):
+        since += " " + tx("stats.sync_since").format(date=_fmt_day(sync_days[0], lang))
     # The operator's own visits would drown out everybody else's.
     skip = '<script>try{localStorage.setItem("apex.skipVisits","1")}catch(e){}</script>'
     return _document(f'<div class="tiles">{tiles}</div>{chart}{table}'
                      f'<p>{since}</p><p>{tx("stats.note")}</p>{skip}', lang)
-
-
-def _client_ip() -> str:
-    # Azure's front end puts the visitor's address first. Entries can carry a
-    # port that changes with every connection, so IPv4 ports are cut off.
-    first = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    ip = first or request.remote_addr or ""
-    if ip.startswith("["):
-        return ip[1:].split("]")[0]
-    return ip.split(":")[0] if ip.count(":") == 1 else ip
 
 
 def register_stats_routes(server) -> None:
@@ -213,7 +210,7 @@ def register_stats_routes(server) -> None:
             return "", 400
         try:
             visit_stats.record(str(data.get("page")), str(data.get("event")),
-                               _client_ip(), request.headers.get("User-Agent", ""))
+                               visit_stats.client_ip(), request.headers.get("User-Agent", ""))
         except (OSError, ValueError) as exc:
             # Counting must never get in a visitor's way.
             visit_stats.log.warning("Visit not counted: %s", exc)
