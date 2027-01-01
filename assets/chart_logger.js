@@ -176,15 +176,19 @@
     return plots && plots.length ? plots[0] : null;
   }
 
-  // Read the active UI language from the Dash local store ("en" or "de").
-  // German is the default. German money uses "1.234,56 €"; English "€1,234.56".
+  // Read the active UI language from the Dash local store ("en", "de", …).
+  // German is the default. The tags pick the browser's number format, which is
+  // the one core/utils.py writes: "1.234,56 €", "€1,234.56", "€ 1.234,56".
+  var LOCALE_TAGS = { de: 'de-DE', en: 'en-US', es: 'es-ES', fr: 'fr-FR',
+                      it: 'it-IT', nl: 'nl-NL', pl: 'pl-PL', pt: 'pt-PT' };
+
   function apexLang() {
     try {
       var raw = window.localStorage.getItem('lang-store');
       if (!raw) return 'de';
       var v = JSON.parse(raw);
       if (v && typeof v === 'object') v = v.lang;
-      return v === 'en' ? 'en' : 'de';
+      return LOCALE_TAGS[v] ? v : 'de';
     } catch (e) {
       return 'de';
     }
@@ -194,10 +198,7 @@
     var n = Number(value);
     if (!isFiniteNumber(n)) n = 0;
     try {
-      if (apexLang() === 'en') {
-        return '€' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      }
-      return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+      return n.toLocaleString(LOCALE_TAGS[apexLang()], { style: 'currency', currency: 'EUR' });
     } catch (e) {
       return '€' + n.toFixed(2);
     }
@@ -207,10 +208,8 @@
     var n = Number(value);
     if (!isFiniteNumber(n)) return '';
     try {
-      if (apexLang() === 'en') {
-        return n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
-      }
-      return n.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+      return (n / 100).toLocaleString(LOCALE_TAGS[apexLang()],
+        { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
     } catch (e) {
       return n.toFixed(1) + '%';
     }

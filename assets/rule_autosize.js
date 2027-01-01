@@ -3,13 +3,14 @@
  *
  * The expression a user opens under a condition has to be readable in full,
  * so it is a textarea with no scrollbar: this sets its height to its content
- * on every change and after Dash re-renders. Enter in the ask row adds the
- * condition instead of inserting a newline.
+ * on every change and after Dash re-renders. The fields of the rule window are
+ * sized the same way. Enter in its description writes the rule instead of
+ * inserting a newline.
  */
 (function () {
     "use strict";
 
-    var SELECTOR = ".cond-code, .ghost-input";
+    var SELECTOR = ".cond-code, .rule-field";
 
     function fit(el) {
         // A hidden page (pages stay mounted, display toggles) reports a zero
@@ -29,24 +30,18 @@
         if (e.target && e.target.matches && e.target.matches(SELECTOR)) fit(e.target);
     });
 
-    // Enter adds the condition (Shift+Enter still makes a newline). The input
-    // is not debounced, so Dash already holds the typed value and the Add
+    // Enter writes the rule (Shift+Enter still makes a newline). The input
+    // is not debounced, so Dash already holds the typed value and the
     // button can simply be clicked; leaving the field does nothing.
     document.addEventListener("keydown", function (e) {
         if (e.key !== "Enter" || e.shiftKey) return;
         var el = e.target;
-        if (!el || !el.matches || !el.matches(".ghost-input")) return;
+        if (!el || !el.matches || !el.matches(".rule-prompt")) return;
         e.preventDefault();
-        var btn = document.getElementById("apply-modal-button");
+        // One request at a time: the model is still writing.
+        if (document.querySelector('#rule-error[data-dash-is-loading="true"]')) return;
+        var btn = document.getElementById("generate-rule-button");
         if (btn) btn.click();
-    });
-
-    // Clicking anywhere on the ghost row focuses its input.
-    document.addEventListener("click", function (e) {
-        var row = e.target && e.target.closest ? e.target.closest(".ghost-row") : null;
-        if (!row || (e.target.tagName === "TEXTAREA") || e.target.closest("button")) return;
-        var input = row.querySelector(".ghost-input");
-        if (input) input.focus();
     });
 
     document.addEventListener("DOMContentLoaded", sweep);

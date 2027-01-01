@@ -670,7 +670,7 @@ def calculation_details(data, windows, last_date, last_closes, lang):
     portfolio = data.get("data") or {}
 
     def day(value):
-        return pd.Timestamp(value).strftime("%d.%m.%Y" if lang == "de" else "%d %b %Y") \
+        return cu.fmt_date(pd.Timestamp(value), lang, "%d.%m.%Y" if lang == "de" else "%d %b %Y") \
             if value is not None else "-"
 
     def table(headers, rows):
@@ -1199,13 +1199,14 @@ def layout(lang="en"):
                             dcc.Store(id="chart-figures-store", storage_type="memory"),
                             dcc.Graph(
                                 id="main-portfolio-chart-v2",
-                                config={
-                                    "displayModeBar": False,
-                                    "displaylogo": False,
-                                    "scrollZoom": False,
-                                    "doubleClick": "reset",
-                                    "responsive": True,
-                                },
+                                config=cu.graph_config(
+                                    lang,
+                                    displayModeBar=False,
+                                    displaylogo=False,
+                                    scrollZoom=False,
+                                    doubleClick="reset",
+                                    responsive=True,
+                                ),
                                 clear_on_unhover=True,
                                 style={"height": "430px"},
                                 # The chart callback swaps this to "money-axis" on
@@ -2124,7 +2125,7 @@ def register_callbacks(app):
             if cached_at:
                 try:
                     sync_time = datetime.fromisoformat(cached_at)
-                    freshness = t("pa.synced_date", lang).replace("{date}", sync_time.strftime('%d %b, %H:%M'))
+                    freshness = t("pa.synced_date", lang).replace("{date}", cu.fmt_date(sync_time, lang, cu.day_and_month(lang) + ', %H:%M'))
                 except Exception:
                     freshness = t("pa.synced", lang)
             else:
@@ -2402,7 +2403,7 @@ def register_callbacks(app):
                 subtitle_raw = txn.get("subtitle") or ""
                 amount = parse_amount(txn.get("amount"))
                 ts = parse_timestamp(txn.get("timestamp"))
-                date_str = ts.strftime("%d %b %Y, %H:%M") if ts else ""
+                date_str = cu.fmt_date(ts, lang, cu.day_and_month(lang) + " %Y, %H:%M") if ts else ""
                 amount_str = fmt_eur(amount) if amount else ""
                 label, icon, badge_color = classify_activity(title_raw, subtitle_raw, lang)
 
@@ -2724,7 +2725,7 @@ def register_callbacks(app):
                 ts = datetime.fromisoformat(
                     str(txn.get("timestamp", "")).replace("+0000", "+00:00")
                 ).replace(tzinfo=None)
-                date_str = ts.strftime("%d %b %Y, %H:%M")
+                date_str = cu.fmt_date(ts, lang, cu.day_and_month(lang) + " %Y, %H:%M")
             except Exception:
                 date_str = str(txn.get("timestamp", ""))[:10]
             rows.append(html.Tr([
@@ -2985,7 +2986,7 @@ def register_callbacks(app):
 
             def _money_hover(name, lang_):
                 """Hover row for a currency series, in the user's number format."""
-                money = "%{y:,.0f} €" if lang_ == "de" else "€%{y:,.0f}"
+                money = cu.plotly_money(lang_)
                 return "<b>" + name + "</b>  " + money + "<extra></extra>"
 
             def _collect_end_labels(figure):
@@ -3064,7 +3065,7 @@ def register_callbacks(app):
             
             # Portfolio line
             if chart_type == "tab-value":
-                portfolio_hover = "<b>" + t("pa.portfolio", lang) + "</b><br>%{x|%d %b %Y}<br>€%{y:,.2f}<extra></extra>"
+                portfolio_hover = "<b>" + t("pa.portfolio", lang) + "</b><br>%{x|%d %b %Y}<br>" + cu.plotly_money(lang, spec=",.2f") + "<extra></extra>"
                 
                 # Invisible baseline trace at the min value of all visible series
                 # so fill='tonexty' doesn't go all the way to zero
@@ -3113,7 +3114,7 @@ def register_callbacks(app):
                     ))
             elif chart_type == "tab-performance":
                 # Performance chart with green above 0% and red below 0% (Parqet style)
-                portfolio_hover = "<b>" + t("pa.portfolio", lang) + "</b><br>%{x|%d %b %Y}<br>%{y:,.2f}%<extra></extra>"
+                portfolio_hover = "<b>" + t("pa.portfolio", lang) + "</b><br>%{x|%d %b %Y}<br>%{y:,.2f}" + cu.pct_suffix(lang) + "<extra></extra>"
                 y_values = _series_to_number_list(y_data)
                 
                 # Create positive and negative series for fill
@@ -3156,11 +3157,11 @@ def register_callbacks(app):
                     # identity; the green/red fills still show above/below zero.
                     line=dict(color=_PORTFOLIO_COLOR, width=2.4),
                     customdata=_make_hover_meta(t("pa.portfolio", lang), "percent", len(x_dates)),
-                    hovertemplate="<b>" + t("pa.portfolio", lang) + "</b>  %{y:,.2f}%<extra></extra>",
+                    hovertemplate="<b>" + t("pa.portfolio", lang) + "</b>  %{y:,.2f}" + cu.pct_suffix(lang) + "<extra></extra>",
                 ))
             else:
                 # Drawdown chart
-                portfolio_hover = "<b>" + t("pa.portfolio", lang) + "</b><br>%{x|%d %b %Y}<br>%{y:,.2f}%<extra></extra>"
+                portfolio_hover = "<b>" + t("pa.portfolio", lang) + "</b><br>%{x|%d %b %Y}<br>%{y:,.2f}" + cu.pct_suffix(lang) + "<extra></extra>"
                 fig.add_trace(go.Scatter(
                     x=x_dates,
                     y=_series_to_number_list(y_data),
@@ -3170,7 +3171,7 @@ def register_callbacks(app):
                     fill='tozeroy' if fill_color else None,
                     fillcolor="rgba(227, 73, 72, 0.10)" if fill_color else None,
                     customdata=_make_hover_meta(t("pa.portfolio", lang), "percent", len(x_dates)),
-                    hovertemplate="<b>" + t("pa.portfolio", lang) + "</b>  %{y:,.2f}%<extra></extra>",
+                    hovertemplate="<b>" + t("pa.portfolio", lang) + "</b>  %{y:,.2f}" + cu.pct_suffix(lang) + "<extra></extra>",
                 ))
             
             if include_benchmarks and chart_type in ["tab-performance", "tab-value"]:
@@ -3206,7 +3207,7 @@ def register_callbacks(app):
                         if chart_type == "tab-performance":
                             # Use same TWR calculation as portfolio - starts at 0%
                             bench_y = _calculate_twr_series_df(sim_df)
-                            hovertemplate = f"<b>{_bench_name(bench)}</b>  %{{y:,.2f}}%<extra></extra>"
+                            hovertemplate = f"<b>{_bench_name(bench)}</b>  %{{y:,.2f}}{cu.pct_suffix(lang)}<extra></extra>"
                         else:
                             bench_y = sim_df['value']
                             hovertemplate = _money_hover(_bench_name(bench), lang)
@@ -3259,7 +3260,7 @@ def register_callbacks(app):
                                 len(bench_data),
                             ),
                             hovertemplate=(
-                                f"<b>{_bench_name(bench)}</b>  %{{y:,.2f}}%<extra></extra>"
+                                f"<b>{_bench_name(bench)}</b>  %{{y:,.2f}}{cu.pct_suffix(lang)}<extra></extra>"
                                 if chart_type == "tab-performance"
                                 else _money_hover(_bench_name(bench), lang)
                             ),
@@ -3276,8 +3277,8 @@ def register_callbacks(app):
                 showlegend=False,
                 xaxis=dict(
                     showgrid=False,
-                    tickformat="%b %Y" if selected_range in ["max", "1y", "3y", "5y"] else "%d %b",
-                    hoverformat="%d %b %Y",
+                    tickformat="%b %Y" if selected_range in ["max", "1y", "3y", "5y"] else cu.day_and_month(lang),
+                    hoverformat=cu.day_and_month(lang) + " %Y",
                     showline=True,
                     linecolor="rgba(148, 163, 184, 0.35)",
                     ticks="outside",
@@ -3297,8 +3298,8 @@ def register_callbacks(app):
                     title="",
                     side="left",
                     nticks=5,
-                    tickprefix=("€" if lang != "de" else "") if money_axis else "",
-                    ticksuffix=(" €" if lang == "de" else "") if money_axis else "%",
+                    tickprefix=cu.money_affixes(lang)[0] if money_axis else "",
+                    ticksuffix=cu.money_affixes(lang)[1] if money_axis else cu.pct_suffix(lang),
                     zeroline=chart_type == "tab-performance",
                     zerolinecolor="rgba(100, 116, 139, 0.35)",
                     zerolinewidth=1,

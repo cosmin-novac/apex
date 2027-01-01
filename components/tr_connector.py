@@ -29,7 +29,7 @@ from components.tr_api import (
     decrypt_credentials,
 )
 from components import auth
-from components.i18n import t, get_lang, tr_message
+from components.i18n import LANGUAGES, t, get_lang, tr_message
 from core import utils as cu
 
 
@@ -42,14 +42,14 @@ def _verify_btn_label(lang):
     return t("tr.verify", lang)
 
 
-# Texts the clientside callbacks write, in both languages.
+# Texts the clientside callbacks write, in every language.
 _JS_TEXT = json.dumps({
     lang: {key: t(f"tr.{key}", lang)
            for key in ("sending", "verifying", "send_code",
                        "st_syncing", "st_refreshing", "st_reconnecting")}
-    for lang in ("en", "de")
+    for lang in LANGUAGES
 })
-_JS_PICK = ("var T = " + _JS_TEXT + "[(lang && lang.lang ? lang.lang : lang) === 'en' ? 'en' : 'de'];")
+_JS_PICK = ("var T = " + _JS_TEXT + ";\nT = T[lang && lang.lang ? lang.lang : lang] || T.de;")
 
 
 def _refreshed_reconnect_token(uid):

@@ -9,6 +9,8 @@ gone; the moon button and its theme store are what remains.
 import dash_bootstrap_components as dbc
 from dash import dcc, html, Input, Output, State
 
+from components.i18n import t, get_lang
+
 settings_button = html.Div(
     dbc.Button(
         [
@@ -64,9 +66,10 @@ def register_settings_callbacks(app):
             Output("theme-mode-toggle", "title"),
             Output("theme-mode-label", "children"),
         ],
-        Input("theme-store", "data"),
+        [Input("theme-store", "data"), Input("lang-store", "data")],
     )
-    def update_theme_button(theme):
+    def update_theme_button(theme, lang_data):
+        lang = get_lang(lang_data)
         if theme == "night":
-            return "bi bi-sun-fill", "Day mode", "Day mode"
-        return "bi bi-moon-stars-fill", "Night mode", "Night mode"
+            return "bi bi-sun-fill", t("sm.day_mode", lang), t("sm.day_mode", lang)
+        return "bi bi-moon-stars-fill", t("sm.night_mode", lang), t("sm.night_mode", lang)

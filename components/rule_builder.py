@@ -104,10 +104,21 @@ def _code_rows(expression):
     return max(1, min(6, -(-len(expression or "") // 46)))
 
 
+def _sentence(cond, lang):
+    """What the card shows for a condition.
+
+    The built-in rule is stored with its English sentence and shown in the
+    language of the page. Sentences people wrote themselves stay as they are.
+    """
+    if cond == DEFAULT_STRATEGY["buy"]["conds"][0]:
+        return t("rl.default_rule", lang)
+    return cond.get("text") or cond.get("expr", "")
+
+
 def _condition_row(block, index, cond, lang):
     return html.Div([
         html.Div([
-            html.Div(cond.get("text") or cond.get("expr", ""), className="cond-text"),
+            html.Div(_sentence(cond, lang), className="cond-text"),
             html.Details([
                 html.Summary(t("rl.show_code", lang), className="cond-code-toggle"),
                 dbc.Textarea(
@@ -169,7 +180,7 @@ def render_strategy(strategy, lang="en"):
 
 
 def create_rule_builder_card(lang="en"):
-    """Header, the two blocks, and the row you write new conditions in."""
+    """Header, the two blocks, and the button that opens the rule window."""
     return html.Div([
         html.Div([
             html.Div([
@@ -195,23 +206,9 @@ def create_rule_builder_card(lang="en"):
         html.Div(id="trading-rules-container", className="rules-container",
                  children=render_strategy(empty_strategy(), lang)),
 
-        html.Div([
-            html.I(className="bi bi-stars ghost-spark"),
-            dbc.Textarea(
-                id="input-generate-rule",
-                className="ghost-input",
-                placeholder=t("rl.ghost_placeholder", lang),
-                rows=1,
-                # Not debounced: the value has to reach Dash as it is typed, or
-                # pressing Add sends the prompt that was there before.
-                debounce=False,
-                wrap="soft",
-            ),
-            dbc.Button([html.I(className="bi bi-arrow-return-left me-1"), t("rl.add", lang)],
-                       id="apply-modal-button", className="ghost-add-btn",
-                       color="link", size="sm", n_clicks=0),
-        ], className="ghost-row"),
-        html.Div(id="rule-error", className="rule-error-slot"),
+        dbc.Button([html.I(className="bi bi-stars me-2"), t("rl.describe_rule", lang)],
+                   id="open-rule-modal", className="describe-rule-btn",
+                   color="link", n_clicks=0),
     ], className="rule-builder-card")
 
 
@@ -264,6 +261,61 @@ def info_modal(lang="en"):
                        color="primary", n_clicks=0)
         ),
     ], id="info-modal", is_open=False, size="xl", scrollable=True)
+
+
+_SHOWN, _HIDDEN = {"display": "block"}, {"display": "none"}
+
+
+def rule_modal(lang="en"):
+    """Describe a rule, adjust what the model wrote, then add it.
+
+    The draft lives in these fields only. The strategy, and with it the
+    backtest, changes when the user presses the apply button.
+    """
+    return dbc.Modal([
+        dbc.ModalHeader(dbc.ModalTitle([
+            html.I(className="bi bi-stars me-2"), t("rl.describe_rule", lang)])),
+        dbc.ModalBody([
+            dbc.Label(t("rl.prompt_label", lang), html_for="input-generate-rule"),
+            dbc.Textarea(
+                id="input-generate-rule",
+                className="rule-field rule-prompt",
+                placeholder=t("rl.prompt_placeholder", lang),
+                rows=2,
+                # Not debounced: the value has to reach Dash as it is typed, or
+                # pressing the button sends the prompt that was there before.
+                debounce=False,
+            ),
+            html.Div([
+                dbc.Button(t("rl.generate", lang), id="generate-rule-button",
+                           color="primary", outline=True, size="sm", n_clicks=0),
+                html.Span(t("rl.writing", lang), className="rule-writing"),
+            ], className="rule-generate-row"),
+            # Written by the generate callback, so Dash marks it as loading
+            # while the model works; the style sheet locks the window then.
+            html.Div(id="rule-error", className="rule-error-slot"),
+            html.Div([
+                dbc.RadioItems(
+                    id="rule-draft-side",
+                    options=[{"label": t(f"rl.{b}_when", lang), "value": b} for b in BLOCKS],
+                    value="buy", inline=True, className="mb-3",
+                ),
+                dbc.Label(t("rl.draft_text", lang), html_for="rule-draft-text"),
+                dbc.Textarea(id="rule-draft-text", className="rule-field mb-3",
+                             rows=1, debounce=False),
+                dbc.Label(t("rl.draft_code", lang), html_for="rule-draft-expr"),
+                dbc.Textarea(id="rule-draft-expr", className="rule-field rule-draft-code",
+                             rows=2, debounce=False),
+                html.Div(id="rule-draft-status", className="cond-status mt-1"),
+            ], id="rule-draft", className="rule-draft", style=_HIDDEN),
+        ]),
+        dbc.ModalFooter([
+            dbc.Button(t("rl.cancel", lang), id="cancel-rule-modal",
+                       color="secondary", outline=True, n_clicks=0),
+            dbc.Button([html.I(className="bi bi-check-lg me-1"), t("rl.apply", lang)],
+                       id="apply-modal-button", color="primary", n_clicks=0, disabled=True),
+        ]),
+    ], id="rule-modal", is_open=False, centered=True)
 
 
 def save_rules_modal(lang="en"):
@@ -346,26 +398,20 @@ def register_rule_builder_callbacks(app):
             raise PreventUpdate
         return render_strategy(strategy, lang), token
 
-    # Everything that changes the strategy.
+    # Everything that changes the strategy, except new rules and edited code.
     @app.callback(
-        [Output("strategy-store", "data"),
-         Output("input-generate-rule", "value"),
-         Output("rule-error", "children")],
-        [Input("apply-modal-button", "n_clicks"),
-         Input({"type": "cond-remove", "block": ALL, "index": ALL}, "n_clicks"),
+        Output("strategy-store", "data"),
+        [Input({"type": "cond-remove", "block": ALL, "index": ALL}, "n_clicks"),
          Input({"type": "cond-join", "block": ALL}, "n_clicks"),
          Input("confirm-load-rules-modal", "n_clicks"),
          Input("saved-rules-store", "data")],
         [State("strategy-store", "data"),
-         State("input-generate-rule", "value"),
-         State("load-rules-dropdown", "value"),
-         State("lang-store", "data")],
+         State("load-rules-dropdown", "value")],
         prevent_initial_call=True,
     )
-    def edit_strategy(add_clicks, remove_clicks, join_clicks, load_clicks,
-                      saved, strategy, prompt, selected_set, lang_data):
+    def edit_strategy(remove_clicks, join_clicks, load_clicks,
+                      saved, strategy, selected_set):
         trigger = ctx.triggered_id
-        lang = get_lang(lang_data)
         strategy = normalize_strategy(strategy)
 
         if isinstance(trigger, dict) and trigger.get("type") == "cond-remove":
@@ -375,38 +421,19 @@ def register_rule_builder_callbacks(app):
             conds = strategy[block]["conds"]
             if 0 <= index < len(conds):
                 conds.pop(index)
-            return _bump(strategy), no_update, None
+            return _bump(strategy)
 
         if isinstance(trigger, dict) and trigger.get("type") == "cond-join":
             if not any(c for c in (join_clicks or []) if c):
                 raise PreventUpdate
             block = trigger["block"]
             strategy[block]["join"] = "all" if strategy[block]["join"] == "any" else "any"
-            return _bump(strategy), no_update, None
-
-        if trigger == "apply-modal-button":
-            prompt = (prompt or "").strip()
-            if not prompt:
-                raise PreventUpdate
-            api_key = os.environ.get("OPENAI_API_KEY", "")
-            if not api_key:
-                return no_update, no_update, _error(t("rl.api_key_missing", lang))
-            started = time.monotonic()
-            try:
-                expression, kind, sentence = generate_rule(prompt, api_key)
-            except Exception as exc:  # network, auth, anything the SDK raises
-                _log.warning("rule generation failed after %.1fs: %s",
-                             time.monotonic() - started, exc)
-                return no_update, no_update, _error(_message(exc, lang))
-            _log.info("rule generated in %.1fs (%s)", time.monotonic() - started, kind)
-            if kind not in BLOCKS or not expression:
-                return no_update, no_update, _error(_message(expression, lang))
-            return (add_condition(strategy, kind, sentence or prompt, expression), "", None)
+            return _bump(strategy)
 
         if trigger == "confirm-load-rules-modal" and selected_set:
             loaded = normalize_strategy((saved or {}).get(selected_set))
             loaded["rev"] = strategy["rev"]
-            return _bump(loaded), no_update, None
+            return _bump(loaded)
 
         # First paint only: whatever was saved as the default, else the
         # built-in one. Saving or deleting a rule set changes the same store
@@ -415,9 +442,95 @@ def register_rule_builder_callbacks(app):
             if strategy["seeded"]:
                 raise PreventUpdate
             seed = normalize_strategy((saved or {}).get("default_ruleset") or DEFAULT_STRATEGY)
-            return _bump(seed), no_update, None
+            return _bump(seed)
 
         raise PreventUpdate
+
+    # The rule window. Opening it starts an empty one; nothing below changes
+    # the strategy except apply_rule.
+    @app.callback(
+        [Output("rule-modal", "is_open"),
+         Output("input-generate-rule", "value"),
+         Output("rule-draft", "style"),
+         Output("apply-modal-button", "disabled")],
+        [Input("open-rule-modal", "n_clicks"), Input("cancel-rule-modal", "n_clicks")],
+        prevent_initial_call=True,
+    )
+    def toggle_rule_modal(open_clicks, cancel_clicks):
+        if not (open_clicks or cancel_clicks):
+            raise PreventUpdate
+        return ctx.triggered_id == "open-rule-modal", "", _HIDDEN, True
+
+    @app.callback(
+        [Output("rule-error", "children"),
+         Output("rule-draft-side", "value"),
+         Output("rule-draft-text", "value"),
+         Output("rule-draft-expr", "value"),
+         Output("rule-draft-status", "children"),
+         Output("rule-draft", "style", allow_duplicate=True),
+         Output("apply-modal-button", "disabled", allow_duplicate=True)],
+        [Input("generate-rule-button", "n_clicks"), Input("open-rule-modal", "n_clicks")],
+        [State("input-generate-rule", "value"), State("lang-store", "data")],
+        prevent_initial_call=True,
+    )
+    def write_draft(generate_clicks, open_clicks, prompt, lang_data):
+        keep = (no_update,) * 6
+        if ctx.triggered_id == "open-rule-modal":
+            return (None,) + keep  # an error from last time
+        prompt = (prompt or "").strip()
+        if not generate_clicks or not prompt:
+            raise PreventUpdate
+        lang = get_lang(lang_data)
+        api_key = os.environ.get("OPENAI_API_KEY", "")
+        if not api_key:
+            return (_error(t("rl.api_key_missing", lang)),) + keep
+        started = time.monotonic()
+        try:
+            expression, kind, sentence = generate_rule(prompt, api_key)
+        except Exception as exc:  # network, auth, anything the SDK raises
+            _log.warning("rule generation failed after %.1fs: %s",
+                         time.monotonic() - started, exc)
+            return (_error(_message(exc, lang)),) + keep
+        _log.info("rule generated in %.1fs (%s)", time.monotonic() - started, kind)
+        if kind not in BLOCKS or not expression:
+            return (_error(_message(expression, lang)),) + keep
+        return (None, kind, sentence or prompt, expression,
+                _draft_status(expression, lang), _SHOWN, False)
+
+    @app.callback(
+        Output("rule-draft-status", "children", allow_duplicate=True),
+        Input("rule-draft-expr", "n_blur"),
+        [State("rule-draft-expr", "value"), State("lang-store", "data")],
+        prevent_initial_call=True,
+    )
+    def check_draft(n_blur, expression, lang_data):
+        if not n_blur:
+            raise PreventUpdate
+        return _draft_status(expression, get_lang(lang_data))
+
+    @app.callback(
+        [Output("strategy-store", "data", allow_duplicate=True),
+         Output("rule-modal", "is_open", allow_duplicate=True),
+         Output("rule-draft-status", "children", allow_duplicate=True)],
+        Input("apply-modal-button", "n_clicks"),
+        [State("rule-draft-side", "value"),
+         State("rule-draft-text", "value"),
+         State("rule-draft-expr", "value"),
+         State("strategy-store", "data"),
+         State("lang-store", "data")],
+        prevent_initial_call=True,
+    )
+    def apply_rule(n_clicks, side, text, expression, strategy, lang_data):
+        if not n_clicks:
+            raise PreventUpdate
+        problem = _draft_status(expression, get_lang(lang_data))
+        if problem:
+            return no_update, no_update, problem
+        return add_condition(strategy, side, text, expression), False, None
+
+    def _draft_status(expression, lang):
+        problem = check_expression(expression, available_columns)
+        return html.Span(t("rl.code_problem", lang) + problem, className="is-bad") if problem else None
 
     def _error(message):
         return html.Div([html.I(className="bi bi-exclamation-triangle me-2"), message],

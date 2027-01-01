@@ -39,7 +39,7 @@ from components.settings_modal import settings_button, theme_store, register_set
 from components.rule_builder import register_rule_builder_callbacks
 from components.auth import user_store, register_auth_callbacks
 from components.auth_modal import auth_modal, auth_user_area, register_auth_modal_callbacks
-from components.i18n import t, get_lang
+from components.i18n import LANGUAGES, t, get_lang
 from components.tr_api import (ensure_playwright_browser, note_worker_started,
                                purge_persisted_portfolios)
 from core.loading import LOADING_STYLE, boot_sign, page_loading
@@ -124,8 +124,8 @@ sidebar = html.Div([
             html.Div([
                 dbc.Button(html.Span("EN", id="lang-flag-icon", style={"fontSize": "0.8rem", "fontWeight": "700"}), id="lang-dropdown-toggle", className="settings-btn", color="link", n_clicks=0),
                 html.Div([
-                    html.Div([html.Span("English", className="small")], id="lang-opt-en", className="lang-dropdown-item", n_clicks=0),
-                    html.Div([html.Span("Deutsch", className="small")], id="lang-opt-de", className="lang-dropdown-item", n_clicks=0),
+                    html.Div([html.Span(name, className="small")], id=f"lang-opt-{code}", className="lang-dropdown-item", n_clicks=0)
+                    for code, name in LANGUAGES.items()
                 ], id="lang-dropdown-menu", className="lang-dropdown-menu", style={"display": "none"}),
             ], className="position-relative"),
         ], className="sidebar-control-row"),
@@ -441,12 +441,13 @@ app.clientside_callback(
             if (lang && typeof lang === 'object' && lang.lang) lang = lang.lang;
             var params = new URLSearchParams(search || '');
             var explicitLang = params.get('lang');
-            if (explicitLang === 'en' || explicitLang === 'de') return lang === explicitLang ? nu : explicitLang;
-            if (lang === 'en' || lang === 'de') return nu;
+            var known = %s;
+            if (known.indexOf(explicitLang) !== -1) return lang === explicitLang ? nu : explicitLang;
+            if (known.indexOf(lang) !== -1) return nu;
             return 'en';
         } catch (err) { return nu; }
     }
-    """,
+    """ % json.dumps(list(LANGUAGES)),
     Output("lang-store", "data", allow_duplicate=True),
     [Input("url", "pathname"), Input("url", "search")],
     State("lang-store", "data"),
@@ -455,14 +456,14 @@ app.clientside_callback(
 
 app.clientside_callback(
     """
-    function(n_toggle, n_en, n_de, current_lang) {
+    function() {
         var nu = window.dash_clientside.no_update;
         try {
             var triggered = window.dash_clientside.callback_context.triggered;
             if (!triggered || !triggered.length) return [nu, nu];
             var ids = triggered.map(function(t) { return t.prop_id.split('.')[0]; });
-            if (ids.indexOf('lang-opt-en') !== -1) return [{"display": "none"}, "en"];
-            if (ids.indexOf('lang-opt-de') !== -1) return [{"display": "none"}, "de"];
+            var chosen = ids.find(function(id) { return id.indexOf('lang-opt-') === 0; });
+            if (chosen) return [{"display": "none"}, chosen.slice('lang-opt-'.length)];
             if (ids.indexOf('lang-dropdown-toggle') !== -1) {
                 var menu = document.getElementById('lang-dropdown-menu');
                 var visible = menu && menu.style.display !== 'none';
@@ -473,21 +474,21 @@ app.clientside_callback(
     }
     """,
     [Output("lang-dropdown-menu", "style"), Output("lang-store", "data")],
-    [Input("lang-dropdown-toggle", "n_clicks"), Input("lang-opt-en", "n_clicks"), Input("lang-opt-de", "n_clicks")],
+    [Input("lang-dropdown-toggle", "n_clicks"), *[Input(f"lang-opt-{code}", "n_clicks") for code in LANGUAGES]],
     State("lang-store", "data"),
     prevent_initial_call=True,
 )
 
 
-# The loading signs carry both languages and show the one of the document.
+# The loading signs carry every language and show the one of the document.
 app.clientside_callback(
     """
     function(lang) {
         if (lang && lang.lang) lang = lang.lang;
-        if (lang === "de" || lang === "en") document.documentElement.lang = lang;
+        if (%s.indexOf(lang) !== -1) document.documentElement.lang = lang;
         return window.dash_clientside.no_update;
     }
-    """,
+    """ % json.dumps(list(LANGUAGES)),
     Output("last-page-noted", "data", allow_duplicate=True),
     Input("lang-store", "data"),
     prevent_initial_call="initial_duplicate",
@@ -496,7 +497,7 @@ app.clientside_callback(
 
 @app.callback(Output("lang-flag-icon", "children"), Input("lang-store", "data"))
 def update_lang_flag(lang_data):
-    return "DE" if get_lang(lang_data) == "de" else "EN"
+    return get_lang(lang_data).upper()
 
 
 @app.callback(

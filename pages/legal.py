@@ -2,6 +2,8 @@
 
 from dash import dcc, html
 
+from components.i18n import t
+
 
 IMPRESSUM_DE = """
 **Angaben gemäß Paragraph 5 DDG (Digitale-Dienste-Gesetz)**
@@ -301,10 +303,12 @@ For privacy questions, contact us at: info@fundation.one
 
 def layout(kind: str, lang: str = "en"):
     is_privacy = kind == "privacy"
-    title = ("Datenschutzerklärung" if lang == "de" else "Privacy Policy") if is_privacy else ("Impressum" if lang == "de" else "Legal Notice")
+    title = t("legal.privacy_title" if is_privacy else "legal.impressum", lang)
     text = (PRIVACY_DE if lang == "de" else PRIVACY_EN) if is_privacy else (IMPRESSUM_DE if lang == "de" else IMPRESSUM_EN)
     return html.Div([
-        dcc.Link("Back to Apex" if lang == "en" else "Zurück zu Apex", href="/", className="legal-back-link"),
+        dcc.Link(t("legal.back", lang), href="/", className="legal-back-link"),
         html.H1(title, className="legal-title"),
+        # The text itself exists in German and English only.
+        html.P(t("legal.english_only", lang), className="text-muted") if lang not in ("de", "en") else None,
         dcc.Markdown(text, className="legal-text"),
     ], className="legal-page")

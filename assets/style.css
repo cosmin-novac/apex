@@ -1492,102 +1492,43 @@ textarea.cond-code:focus {
     color: var(--danger-color);
 }
 
-/* The ghost row: the last row of the list, and the only way to add a rule. */
-.ghost-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 9px 2px;
-    border-top: 1px solid var(--border-color);
-    cursor: text;
-}
-.ghost-spark {
-    flex-shrink: 0;
-    width: 52px;
-    padding-top: 1px;
-    font-size: 0.78rem;
-    color: var(--text-secondary);
-    opacity: 0.6;
-    transition: color 0.15s, opacity 0.15s;
-}
-.ghost-row:focus-within .ghost-spark {
-    color: var(--primary-color);
-    opacity: 1;
-}
-textarea.ghost-input {
-    flex: 1;
-    min-width: 0;
-    padding: 0 !important;
-    border: none !important;
-    background: none !important;
-    box-shadow: none !important;
-    resize: none;
-    overflow: hidden;
-    font-size: 0.82rem !important;
-    line-height: 1.5 !important;
-    color: var(--text-primary);
-}
-
-textarea.ghost-input:focus {
-    outline: none;
-    border: none !important;
-    background: none !important;
-    box-shadow: none !important;
-}
-
-textarea.ghost-input::placeholder {
-    color: var(--text-secondary);
-    opacity: 0.75;
-}
-/* The Add button is a keyboard hint: Enter does the same thing. */
-.ghost-add-btn {
-    flex-shrink: 0;
-    padding: 0 2px;
-    font-size: 0.72rem;
+/* Opens the window in which a rule is described and adjusted. */
+.describe-rule-btn {
+    align-self: flex-start;
+    margin-top: 6px;
+    padding: 6px 0 !important;
+    font-size: 0.82rem;
     font-weight: 600;
-    color: var(--text-secondary);
+    color: var(--primary-color);
     text-decoration: none;
-    opacity: 0;
-    transition: opacity 0.15s, color 0.15s;
 }
-.ghost-row:focus-within .ghost-add-btn { opacity: 1; }
-.ghost-add-btn:hover { color: var(--primary-color); }
+.describe-rule-btn:hover { text-decoration: underline; }
+
+textarea.rule-field { resize: none; overflow: hidden; }
+textarea.rule-draft-code {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', 'Monaco', monospace;
+    font-size: 0.8rem !important;
+    word-break: break-word;
+}
+.rule-generate-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+}
+.rule-draft {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+}
 
 /* While the model writes the rule. Dash marks the outputs of a running
-   callback with data-dash-is-loading; the ask row is one of them. */
-.ghost-row:has(.ghost-input[data-dash-is-loading="true"]) {
+   callback with data-dash-is-loading; the error line is one of them. */
+.rule-writing { display: none; font-size: 0.8rem; color: var(--text-secondary); }
+.modal-body:has(#rule-error[data-dash-is-loading="true"]) .rule-writing { display: inline; }
+.modal-content:has(#rule-error[data-dash-is-loading="true"]) :is(#generate-rule-button, #apply-modal-button, .rule-draft) {
     pointer-events: none;
-}
-.ghost-row:has(.ghost-input[data-dash-is-loading="true"]) .ghost-spark {
-    color: var(--primary-color);
-    opacity: 1;
-    animation: ghost-pulse 0.9s ease-in-out infinite;
-}
-.ghost-row:has(.ghost-input[data-dash-is-loading="true"]) .ghost-input {
-    opacity: 0.55;
-}
-.ghost-row:has(.ghost-input[data-dash-is-loading="true"]) .ghost-add-btn {
-    opacity: 1;
-    color: var(--primary-color);
-    font-size: 0;
-}
-.ghost-row:has(.ghost-input[data-dash-is-loading="true"]) .ghost-add-btn::after {
-    content: "";
-    display: inline-block;
-    width: 13px;
-    height: 13px;
-    border: 2px solid rgba(99, 102, 241, 0.25);
-    border-top-color: var(--primary-color);
-    border-radius: 50%;
-    animation: ghost-spin 0.7s linear infinite;
-}
-@keyframes ghost-pulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.35); }
-}
-@keyframes ghost-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-    .ghost-row:has(.ghost-input[data-dash-is-loading="true"]) .ghost-spark { animation: none; }
+    opacity: 0.5;
 }
 
 .run-backtest-btn {
