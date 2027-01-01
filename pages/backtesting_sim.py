@@ -465,7 +465,7 @@ loading_component = dbc.Spinner(color="primary", children="Running Backtest...")
 
 # Import rule builder components
 from components.rule_builder import (
-    create_rule_builder_card, info_modal,
+    create_rule_builder_card, info_modal, rule_modal,
     save_rules_modal, load_rules_modal, rules_for_engine
 )
 
@@ -619,6 +619,7 @@ def layout(lang="en"):
             
             # Modals
 
+            rule_modal(lang),
             info_modal(lang),
             save_rules_modal(lang),
             load_rules_modal(lang),
