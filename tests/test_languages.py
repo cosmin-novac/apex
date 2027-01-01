@@ -194,3 +194,24 @@ def test_activity_dates_have_the_month_names_of_the_language(lang, expected):
 
     pattern = cu.day_and_month(lang) + " %Y, %H:%M"
     assert cu.fmt_date(datetime(2025, 12, 24, 9, 5), lang, pattern) == expected
+
+
+@pytest.mark.parametrize("lang, pattern, monday_first", [
+    ("de", "DD.MM.YYYY", 1), ("en", "DD/MM/YYYY", 0), ("es", "DD/MM/YYYY", 1), ("nl", "DD-MM-YYYY", 1),
+    ("pl", "DD.MM.YYYY", 1), ("pt", "DD/MM/YYYY", 0),
+])
+def test_the_calendar_follows_the_language(lang, pattern, monday_first):
+    from pages.backtesting_sim import layout
+
+    calendar = next(c for c in layout(lang)._traverse() if getattr(c, "id", None) == "input-starting-date")
+    assert calendar.display_format == pattern
+    assert calendar.first_day_of_week == monday_first
+
+
+def test_dash_still_ships_what_the_calendar_script_looks_for():
+    """assets/calendar_language.js finds moment.js inside the Dash bundle."""
+    from pathlib import Path
+    from dash import dcc
+
+    bundle = (Path(dcc.__file__).parent / "dash_core_components.js").read_text()
+    assert ".isMoment=" in bundle and "webpackChunkdash_core_components" in bundle
