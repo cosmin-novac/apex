@@ -104,10 +104,21 @@ def _code_rows(expression):
     return max(1, min(6, -(-len(expression or "") // 46)))
 
 
+def _sentence(cond, lang):
+    """What the card shows for a condition.
+
+    The built-in rule is stored with its English sentence and shown in the
+    language of the page. Sentences people wrote themselves stay as they are.
+    """
+    if cond == DEFAULT_STRATEGY["buy"]["conds"][0]:
+        return t("rl.default_rule", lang)
+    return cond.get("text") or cond.get("expr", "")
+
+
 def _condition_row(block, index, cond, lang):
     return html.Div([
         html.Div([
-            html.Div(cond.get("text") or cond.get("expr", ""), className="cond-text"),
+            html.Div(_sentence(cond, lang), className="cond-text"),
             html.Details([
                 html.Summary(t("rl.show_code", lang), className="cond-code-toggle"),
                 dbc.Textarea(

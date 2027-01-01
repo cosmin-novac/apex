@@ -172,3 +172,25 @@ def test_the_risk_band_charts_speak_the_language(monkeypatch, lang):
     # Only band 1: the whole coin is sold at 79,000 at the end.
     single = next(trace for trace in lines.data if len(trace.x) == 1)
     assert t("rb.sold_total", lang).format(usd=cu.fmt_eur(79_000, lang, symbol="$")) in single.text[0]
+
+
+@pytest.mark.parametrize("lang", list(LANGUAGES))
+def test_the_built_in_rule_is_shown_in_the_language_of_the_page(lang):
+    from components.rule_builder import DEFAULT_STRATEGY, add_condition, render_strategy, rules_for_engine
+
+    shown = _texts(render_strategy(DEFAULT_STRATEGY, lang))
+    assert t("rl.default_rule", lang) in shown
+    # A sentence the user wrote stays as it is, and the rule itself never changes.
+    own = add_condition(DEFAULT_STRATEGY, "buy", "my own words", "current('price') < 100")
+    assert "my own words" in _texts(render_strategy(own, lang))
+    assert rules_for_engine(DEFAULT_STRATEGY)[0] == "current('price') < current('power_law_price_4y_window')"
+
+
+@pytest.mark.parametrize("lang, expected", [
+    ("de", "24. Dez 2025, 09:05"), ("en", "24 Dec 2025, 09:05"), ("fr", "24 déc. 2025, 09:05"),
+])
+def test_activity_dates_have_the_month_names_of_the_language(lang, expected):
+    from datetime import datetime
+
+    pattern = cu.day_and_month(lang) + " %Y, %H:%M"
+    assert cu.fmt_date(datetime(2025, 12, 24, 9, 5), lang, pattern) == expected

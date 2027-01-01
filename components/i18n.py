@@ -112,6 +112,8 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
                                  "de": "Wähle dein bevorzugtes Farbschema"},
     "sm.light":                 {"en": "Light",                    "de": "Hell"},
     "sm.dark":                  {"en": "Dark",                     "de": "Dunkel"},
+    "sm.day_mode":              {"en": "Day mode", "de": "Tagmodus"},
+    "sm.night_mode":            {"en": "Night mode", "de": "Nachtmodus"},
     "sm.done":                  {"en": "Done",                     "de": "Fertig"},
 
     # ── Portfolio Analysis ──────────────────────────────────────────────
@@ -713,6 +715,8 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
     "rl.sell_when":             {"en": "Sell when",                  "de": "Verkaufen wenn"},
     "rl.join_any":              {"en": "any",                        "de": "eine"},
     "rl.join_all":              {"en": "all",                        "de": "alle"},
+    "rl.default_rule":         {"en": "the price is below the 4-year power law",
+                                 "de": "der Kurs liegt unter dem 4-Jahres-Power-Law"},
     "rl.join_hint":             {"en": "Switch between any and all",
                                  "de": "Zwischen eine und alle wechseln"},
     "rl.buy_empty":             {"en": "nothing yet, describe a buy condition below",

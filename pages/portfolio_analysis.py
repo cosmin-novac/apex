@@ -2126,7 +2126,7 @@ def register_callbacks(app):
             if cached_at:
                 try:
                     sync_time = datetime.fromisoformat(cached_at)
-                    freshness = t("pa.synced_date", lang).replace("{date}", cu.fmt_date(sync_time, lang, '%d %b, %H:%M'))
+                    freshness = t("pa.synced_date", lang).replace("{date}", cu.fmt_date(sync_time, lang, cu.day_and_month(lang) + ', %H:%M'))
                 except Exception:
                     freshness = t("pa.synced", lang)
             else:
@@ -2404,7 +2404,7 @@ def register_callbacks(app):
                 subtitle_raw = txn.get("subtitle") or ""
                 amount = parse_amount(txn.get("amount"))
                 ts = parse_timestamp(txn.get("timestamp"))
-                date_str = cu.fmt_date(ts, lang, "%d %b %Y, %H:%M") if ts else ""
+                date_str = cu.fmt_date(ts, lang, cu.day_and_month(lang) + " %Y, %H:%M") if ts else ""
                 amount_str = fmt_eur(amount) if amount else ""
                 label, icon, badge_color = classify_activity(title_raw, subtitle_raw, lang)
 
@@ -2729,7 +2729,7 @@ def register_callbacks(app):
                 ts = datetime.fromisoformat(
                     str(txn.get("timestamp", "")).replace("+0000", "+00:00")
                 ).replace(tzinfo=None)
-                date_str = cu.fmt_date(ts, lang, "%d %b %Y, %H:%M")
+                date_str = cu.fmt_date(ts, lang, cu.day_and_month(lang) + " %Y, %H:%M")
             except Exception:
                 date_str = str(txn.get("timestamp", ""))[:10]
             rows.append(html.Tr([
@@ -3281,8 +3281,8 @@ def register_callbacks(app):
                 showlegend=False,
                 xaxis=dict(
                     showgrid=False,
-                    tickformat="%b %Y" if selected_range in ["max", "1y", "3y", "5y"] else cu.plotly_day(lang),
-                    hoverformat=cu.plotly_day(lang) + " %Y",
+                    tickformat="%b %Y" if selected_range in ["max", "1y", "3y", "5y"] else cu.day_and_month(lang),
+                    hoverformat=cu.day_and_month(lang) + " %Y",
                     showline=True,
                     linecolor="rgba(148, 163, 184, 0.35)",
                     ticks="outside",

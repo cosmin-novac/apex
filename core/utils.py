@@ -20,7 +20,6 @@ _scipy_find_peaks = None
 _NB = "\u00a0"    # no-break space
 _NNB = "\u202f"   # narrow no-break space, groups digits in French
 
-_CHART_MONTHS_DE = "Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez".split()
 
 
 def _locale(decimal, group, min_group, before, after, percent, date, date_picker, months=None):
@@ -30,7 +29,8 @@ def _locale(decimal, group, min_group, before, after, percent, date, date_picker
 
 
 _LOCALES = {
-    "de": _locale(",", ".", 4, "", " ¤", " %", "%d.%m.%Y", "DD/MM/YYYY"),
+    "de": _locale(",", ".", 4, "", " ¤", " %", "%d.%m.%Y", "DD/MM/YYYY",
+                  "Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez"),
     "en": _locale(".", ",", 4, "¤", "", "%", "%Y-%m-%d", "DD/MM/YYYY"),
     "es": _locale(",", ".", 5, "", _NB + "¤", _NB + "%", "%d/%m/%Y", "DD/MM/YYYY",
                   "ene feb mar abr may jun jul ago sept oct nov dic"),
@@ -135,16 +135,16 @@ def graph_config(lang="de", **config):
     if lang in _LOCALES and lang != "en":
         config["locale"] = lang
         config["locales"] = {lang: {"format": {
-            "shortMonths": _loc(lang)["months"] or _CHART_MONTHS_DE,
+            "shortMonths": _loc(lang)["months"],
             "month": "%b %Y",
-            "dayMonth": plotly_day(lang, "%-d"),
-            "dayMonthYear": plotly_day(lang, "%-d") + " %Y",
+            "dayMonth": day_and_month(lang, "%-d"),
+            "dayMonthYear": day_and_month(lang, "%-d") + " %Y",
         }}}
     return config
 
 
-def plotly_day(lang="de", day="%d"):
-    """Day and short month for a date axis: 04. Jan in German, 04 Jan elsewhere."""
+def day_and_month(lang="de", day="%d"):
+    """Date pattern for day and short month: 04. Jan in German, 04 Jan elsewhere."""
     return day + (". %b" if lang == "de" else " %b")
 
 
