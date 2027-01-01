@@ -11,6 +11,7 @@ import base64
 import email.message
 import io
 import json
+import time
 import types
 
 import pytest
@@ -127,6 +128,7 @@ def server(monkeypatch, tmp_path):
     fake = FakeTradeRepublic()
     monkeypatch.setattr(tr_api, "TR_CREDENTIALS_DIR", tmp_path)
     monkeypatch.setattr(tr_api, "ensure_playwright_browser", lambda: None)
+    monkeypatch.setattr(tr_api, "_waf_token", (None, 0.0))
     monkeypatch.setattr(tr_api.TradeRepublicApi, "_fetch_waf_token_playwright",
                         lambda self, *a, **k: "waf")
     monkeypatch.setattr(tr_api.TRConnection, "_download_logos", lambda *a: None)
@@ -237,3 +239,58 @@ def test_going_back_or_waiting_too_long_shows_the_form(server, monkeypatch):
     assert _shows_code_field(uid)
     monkeypatch.setattr(tr_api, "CODE_STEP_SECONDS", 0)
     assert not _shows_code_field(uid)
+
+
+@pytest.fixture
+def browser(server, monkeypatch):
+    """Counts how often the server opens a browser; each time takes a moment."""
+    opened = []
+
+    def fetch(_self, *_a, **_k):
+        time.sleep(0.3)
+        opened.append(time.monotonic())
+        return f"waf-{len(opened)}"
+
+    monkeypatch.setattr(tr_api.TradeRepublicApi, "_fetch_waf_token_playwright", fetch)
+    return opened
+
+
+def _login(uid):
+    result = tr_api.initiate_login("+49 151 23456789", "0000", user_id=uid)
+    assert result["success"], result
+
+
+def test_the_login_uses_the_token_prepared_when_the_window_opened(server, browser):
+    tr_api.prepare_login("e2e-prepared")
+    time.sleep(0.05)
+    _login("e2e-prepared")      # pressed while the browser is still busy
+    assert len(browser) == 1, "the login waits for the running fetch"
+
+    started = time.monotonic()
+    _login("e2e-prepared")
+    assert len(browser) == 1 and time.monotonic() - started < 0.25
+    assert "aws-waf-token=waf-1" in server.login_requests[-1].headers["Cookie"]
+
+
+def test_an_old_token_is_replaced(browser, monkeypatch):
+    _login("e2e-old-token")
+    monkeypatch.setattr(tr_api, "WAF_TOKEN_SECONDS", 0)
+    _login("e2e-old-token")
+    assert len(browser) == 2
+
+
+def test_a_refused_token_costs_one_more_fetch_and_no_error(server, browser, monkeypatch):
+    route = server._route
+    monkeypatch.setattr(server, "_route", lambda path, request: (
+        (405, {}, None) if "aws-waf-token=waf-1" in request.headers.get("Cookie", "")
+        else route(path, request)))
+    _login("e2e-refused")
+    assert len(browser) == 2
+
+
+def test_nothing_is_prepared_while_a_code_is_out(server, browser):
+    _login("e2e-code-out")
+    tr_api._drop_waf_token("waf-1")
+    tr_api.prepare_login("e2e-code-out")
+    time.sleep(0.4)
+    assert len(browser) == 1

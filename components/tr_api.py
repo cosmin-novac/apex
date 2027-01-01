@@ -751,6 +751,56 @@ def ensure_playwright_browser() -> None:
         _playwright_install_completed = True
 
 
+# The login needs a token from Trade Republic's security check, and getting one
+# means opening their login page in a browser on this server. On the small
+# server that took most of the 20 to 27 seconds people waited for the code. So
+# the window fetches it when it opens, while phone number and PIN are typed.
+# A token is accepted for at least five minutes (the AWS minimum).
+WAF_TOKEN_SECONDS = 4 * 60
+_waf_token_lock = threading.Lock()
+_waf_token: Tuple[Optional[str], float] = (None, 0.0)
+
+
+def _get_waf_token() -> Optional[str]:
+    """The prepared token, or a new one. Waits for a fetch that is running."""
+    global _waf_token
+    with _waf_token_lock:
+        token, fetched_at = _waf_token
+        if token and time.monotonic() - fetched_at < WAF_TOKEN_SECONDS:
+            return token
+        started = time.monotonic()
+        ensure_playwright_browser()
+        # The client is only the way to pytr's browser code; it sends nothing.
+        client = TradeRepublicApi(phone_no="-", pin="-")
+        token = client._fetch_waf_token_playwright()
+        _waf_token = (token, time.monotonic())
+        log.info("Security token fetched in %.1f s", time.monotonic() - started)
+        return token
+
+
+def _drop_waf_token(token: str) -> None:
+    """Forget a token that Trade Republic refused."""
+    global _waf_token
+    with _waf_token_lock:
+        if _waf_token[0] == token:
+            _waf_token = (None, 0.0)
+
+
+def prepare_login(user_id: str = "_default") -> None:
+    """Fetch the security token in the background, ahead of a likely login."""
+    if (TR_WAF_TOKEN_METHOD != "playwright" or _waf_token_lock.locked()
+            or is_connected(user_id) or awaiting_code(user_id)):
+        return
+
+    def _run():
+        try:
+            _get_waf_token()
+        except Exception as exc:
+            log.warning("Could not prepare the security token: %s", exc)
+
+    threading.Thread(target=_run, name="waf-token", daemon=True).start()
+
+
 class TRConnection:
     """Manages Trade Republic connection state.
 
@@ -1038,10 +1088,26 @@ class TRConnection:
             try:
                 if waf_method == "playwright":
                     self._write_progress(10, "Login", "Preparing the secure browser…")
-                    ensure_playwright_browser()
+                    token = _get_waf_token()
                 self._write_progress(40, "Login", "Requesting the code from Trade Republic…")
-                api = self._new_api(waf_token=waf_method)
-                countdown = api.initiate_weblogin()
+                started = time.monotonic()
+                if waf_method == "playwright" and token:
+                    api = self._new_api(waf_token=token)
+                    try:
+                        countdown = api.initiate_weblogin()
+                    except Exception as exc:
+                        # 405 and 403 come from the security check in front of
+                        # Trade Republic. The prepared token may be too old.
+                        if _tr_http_error_diagnostics(exc)[0] not in (403, 405):
+                            raise
+                        log.warning("Security token refused, fetching a new one")
+                        _drop_waf_token(token)
+                        api = self._new_api(waf_token=_get_waf_token() or waf_method)
+                        countdown = api.initiate_weblogin()
+                else:
+                    api = self._new_api(waf_token=waf_method)
+                    countdown = api.initiate_weblogin()
+                log.info("Code requested in %.1f s", time.monotonic() - started)
                 self.api = api
                 # Which solver got us in decides what a later rejection means:
                 # the fallback being refused at the verify step is a missing

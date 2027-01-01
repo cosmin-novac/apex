@@ -17,6 +17,7 @@ from components.tr_api import (
     complete_login,
     awaiting_code,
     cancel_login,
+    prepare_login,
     fetch_portfolio,
     fetch_all_data,
     reconnect,
@@ -667,8 +668,11 @@ def register_tr_callbacks(app):
         prevent_initial_call=True,
     )
     def show_code_step_on_open(is_open, step, current_user, lang_data):
-        code = is_open and code_step(auth.current_uid(current_user), step, get_lang(lang_data))
+        uid = auth.current_uid(current_user)
+        code = is_open and code_step(uid, step, get_lang(lang_data))
         if not code:
+            if is_open and uid and step == "initial":
+                prepare_login(uid)
             raise PreventUpdate
         return code
 
