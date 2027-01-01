@@ -1690,6 +1690,7 @@ class TRConnection:
         
         # First pass: set transaction types and identify which need enrichment
         txns_needing_details = {}  # id -> txn
+        wants_shares = set()
         for txn in transactions:
             subtitle = txn.get('subtitle') or ''
             shares = txn.get('shares')
@@ -1713,6 +1714,11 @@ class TRConnection:
             txn_id = txn.get('id')
             
             if subtitle in TRADE_SUBTITLES and needs_enrichment and txn_id:
+                txns_needing_details[txn_id] = txn
+                wants_shares.add(txn_id)
+            # Which security it is stands in the details as well, see booking_isin.
+            elif (txn_id and 'instrumentIsin' not in txn and 'logos/' in (txn.get('icon') or '')
+                  and subtitle in TRADE_SUBTITLES | {'Tilgung', 'Zinszahlung'}):
                 txns_needing_details[txn_id] = txn
         
         trade_count = len(txns_needing_details)
@@ -1809,6 +1815,13 @@ class TRConnection:
                     if not txn:
                         continue
                     
+                    if isinstance(response, dict):
+                        txn['instrumentIsin'] = self._isin_from_details(response)
+                    if txn_id not in wants_shares:
+                        batch_success += 1
+                        total_success += 1
+                        continue
+
                     # NOTE: Do NOT store txn['details'] = response - it's huge and causes storage issues
                     # We only need to extract the shares from it
                     
@@ -1923,6 +1936,36 @@ class TRConnection:
             log.warning(f"⚠️ Low enrichment rate ({success_rate:.1f}%) - some share data may be missing")
         
         return transactions
+
+    @staticmethod
+    def _isin_from_details(details: Dict) -> Optional[str]:
+        """The security the details of a booking link to, None without a link."""
+        for section in details.get('sections') or []:
+            action = section.get('action') if isinstance(section, dict) else None
+            if isinstance(action, dict) and action.get('type') == 'instrumentDetail':
+                if re.fullmatch(r'[A-Z0-9]{12}', str(action.get('payload'))):
+                    return action['payload']
+        return None
+
+    async def _look_up_instrument_types(self, transactions: List[Dict]) -> None:
+        """Find out which bookings with the logo of a company are bonds.
+
+        Bonds are quoted in percent and counted by their nominal value, and
+        nothing in such a booking says that it is one.
+        """
+        unknown: Dict[str, List[Dict]] = {}
+        for txn in transactions:
+            isin = txn.get('instrumentIsin')
+            if isin and 'instrumentType' not in txn and isin not in (txn.get('icon') or ''):
+                unknown.setdefault(isin, []).append(txn)
+        if not self.api or not unknown:
+            return
+        answers = await self._ask_many(
+            {isin: {"type": "instrument", "id": isin} for isin in unknown})
+        for isin, instrument in answers.items():
+            if isinstance(instrument, dict) and instrument.get('typeId'):
+                for txn in unknown[isin]:
+                    txn['instrumentType'] = str(instrument['typeId']).lower()
 
     def _estimate_crypto_shares(self, txn: Dict, response: Dict) -> Optional[float]:
         """Estimate crypto shares from transaction amount when parsing fails.
@@ -2163,17 +2206,17 @@ class TRConnection:
         (see price_sources.py). Returns how many securities got closes.
         """
         from components.portfolio_history import (
-            extract_isin_from_icon, last_trade_republic_days, set_isin_mappings,
+            booking_isin, is_bond_booking, last_trade_republic_days, set_isin_mappings,
             store_trade_republic_closes)
 
         set_isin_mappings(positions)
         bonds = {p.get("isin") for p in positions if p.get("instrumentType") == "bond"}
         isins = dict.fromkeys(p["isin"] for p in positions if p.get("isin"))
         for txn in transactions:
-            isin = extract_isin_from_icon(txn.get("icon") or "", txn.get("title"))
+            isin = booking_isin(txn)
             if isin:
                 isins[isin] = None
-                if "bondissuer" in str(txn.get("icon")):
+                if is_bond_booking(txn):
                     bonds.add(isin)
         if not self.api or not isins:
             return 0
@@ -2240,11 +2283,12 @@ class TRConnection:
             Dict of {isin: {history: [{date, price}], quantity, instrumentType, name}}
         """
         from components.portfolio_history import (
-            extract_isin_from_icon,
+            booking_isin,
             get_prices_for_dates,
             get_prices_from_transactions,
             has_no_market_price,
             interpolate_prices,
+            is_bond_booking,
             price_source,
             set_isin_mappings,
             share_ledger,
@@ -2281,7 +2325,7 @@ class TRConnection:
             if not timestamp:
                 continue
             
-            isin = extract_isin_from_icon(icon, txn.get("title"))
+            isin = booking_isin(txn)
             if not isin:
                 continue
             
@@ -2341,7 +2385,7 @@ class TRConnection:
             # A bond trade has no price of its own, 1.0 stands for its nominal
             # value there. Next to real closes that would be a jump.
             if closes and (pos.get('instrumentType') == 'bond'
-                           or any('bondissuer' in str(x.get('icon')) for x in by_isin[isin])):
+                           or any(is_bond_booking(x) for x in by_isin[isin])):
                 known_prices = {}
             # Everything in today's shares: a price paid before a split is
             # divided by it. So are stored closes that end before the split.
@@ -2419,7 +2463,7 @@ class TRConnection:
         - a holding without any purchase counts from the first day.
         """
         from components.portfolio_history import (
-            extract_isin_from_icon, fill_missing_shares, set_isin_mappings, share_ledger)
+            booking_isin, fill_missing_shares, is_bond_booking, set_isin_mappings, share_ledger)
 
         set_isin_mappings(current_positions)
         today = datetime.now().strftime('%Y-%m-%d')
@@ -2429,13 +2473,13 @@ class TRConnection:
 
         by_isin: Dict[str, List[Dict]] = {}
         for txn in transactions:
-            isin = extract_isin_from_icon(txn.get('icon', ''), txn.get('title', ''))
+            isin = booking_isin(txn)
             if isin:
                 by_isin.setdefault(isin, []).append(txn)
 
         timeline: Dict[str, Dict[str, float]] = {}
         for isin, txns in by_isin.items():
-            is_bond = isin in bonds or any('bondissuer' in str(x.get('icon')) for x in txns)
+            is_bond = isin in bonds or any(is_bond_booking(x) for x in txns)
             series = (prices or {}).get(isin) or {}
             days = sorted(series)
 
@@ -2492,7 +2536,7 @@ class TRConnection:
         - issues: List[str] - Any problems found
         - stats: Dict - Statistics about the data
         """
-        from components.portfolio_history import extract_isin_from_icon
+        from components.portfolio_history import booking_isin
         
         issues = []
         stats = {
@@ -2533,7 +2577,7 @@ class TRConnection:
         for txn in transactions:
             subtitle = txn.get('subtitle', '')
             shares = txn.get('shares', 0) or 0
-            isin = extract_isin_from_icon(txn.get('icon', ''), txn.get('title'))
+            isin = booking_isin(txn)
             if not isin or not shares:
                 continue
             
@@ -2597,7 +2641,7 @@ class TRConnection:
         Returns:
             Dict mapping date -> cash balance on that date
         """
-        from components.portfolio_history import extract_isin_from_icon
+        from components.portfolio_history import booking_isin
         
         if not transactions:
             return {}
@@ -3404,6 +3448,7 @@ class TRConnection:
             self._write_progress(65, "Transactions", "Enriching trade details…")
             log.info("Enriching transactions with share quantities...")
             transactions = await self._enrich_transactions_with_shares(transactions)
+            await self._look_up_instrument_types(transactions)
             
             # Save enriched transactions to cache
             if transactions:
