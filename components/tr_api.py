@@ -25,6 +25,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 
 # Instrument names, ISINs and amounts never go into a log line.
 from core.log_privacy import anon
+from core.visit_stats import sync_reporter
 
 # Minimum seconds between Trade Republic syncs.
 # Keeps the app responsive and prevents accidental rapid re-syncs.
@@ -3732,6 +3733,8 @@ def start_fetch_async(user_id: str = "_default", flow: str = "sync",
         _BG_FETCH_DATA.pop(user_id, None)
         conn = get_connection(user_id)
         conn._write_progress(1, "Sync", "Starting…")
+        # Now, while the visitor's request is still there.
+        count_sync = sync_reporter()
 
         def _run():
             try:
@@ -3744,6 +3747,7 @@ def start_fetch_async(user_id: str = "_default", flow: str = "sync",
                 # Same-process handoff for the delivery poll; other workers
                 # fall back to the portfolio cache the fetch just saved.
                 _BG_FETCH_DATA[user_id] = result
+                count_sync()
             marker = {
                 "success": bool(result.get("success")),
                 "error": result.get("error"),
