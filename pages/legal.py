@@ -104,7 +104,7 @@ The content and works created by the site operators are subject to German copyri
 PRIVACY_DE = """
 ## Datenschutzerklärung
 
-**Stand:** 27. Dezember 2026
+**Stand:** 1. Januar 2027
 
 Diese Datenschutzerklärung erklärt, welche personenbezogenen Daten wir bei der Nutzung von Apex Portfolio ("Apex") verarbeiten, zu welchen Zwecken dies geschieht und welche externen Dienste dabei eingesetzt werden. Wir legen offen, welche Cloud-Dienste beteiligt sind, damit Sie eine informierte Entscheidung treffen können.
 
@@ -160,7 +160,7 @@ Apex wird über Microsoft Azure bereitgestellt. Zur Bereitstellung der Website k
 
 ## Besuchszählung
 
-Wir zählen, wie viele Personen Apex pro Tag nutzen, welche Seiten sie öffnen und ob sie dort etwas bedienen. Dafür setzen wir keine Cookies, speichern nichts in Ihrem Browser und geben keine Daten an Dritte weiter. Unser Server bildet aus Ihrer IP-Adresse, Ihrer Browserkennung und einem täglich neuen Zufallswert eine Prüfsumme, damit Sie pro Tag nur einmal gezählt werden. Ihre IP-Adresse speichern wir dabei nicht. Nach Ablauf des Tages werden Prüfsummen und Zufallswert mit dem nächsten gezählten Besuch gelöscht, und es bleiben nur Tagessummen ohne Personenbezug. Rechtsgrundlage ist unser berechtigtes Interesse an der Verbesserung von Apex (Art. 6 Abs. 1 lit. f DSGVO).
+Wir zählen, wie viele Personen Apex pro Tag nutzen, welche Seiten sie öffnen, ob sie dort etwas bedienen und ob sie ihr Portfolio mit Trade Republic synchronisieren. Dafür setzen wir keine Cookies, speichern nichts in Ihrem Browser und geben keine Daten an Dritte weiter. Unser Server bildet aus Ihrer IP-Adresse, Ihrer Browserkennung und einem täglich neuen Zufallswert eine Prüfsumme, damit Sie pro Tag nur einmal gezählt werden. Ihre IP-Adresse speichern wir dabei nicht. Nach Ablauf des Tages werden Prüfsummen und Zufallswert mit dem nächsten gezählten Besuch gelöscht, und es bleiben nur Tagessummen ohne Personenbezug. Rechtsgrundlage ist unser berechtigtes Interesse an der Verbesserung von Apex (Art. 6 Abs. 1 lit. f DSGVO).
 
 ## Trade-Republic-Synchronisierung
 
@@ -203,7 +203,7 @@ Bei Fragen zum Datenschutz erreichen Sie uns unter: info@fundation.one
 PRIVACY_EN = """
 ## Privacy Policy
 
-**Last updated:** 27 December 2026
+**Last updated:** 1 January 2027
 
 This Privacy Policy explains which personal data we process when you use Apex Portfolio ("Apex"), for which purposes, and which external services are involved. We disclose every cloud service involved so you can make an informed decision.
 
@@ -259,7 +259,7 @@ Apex is provided via Microsoft Azure. Technical access data (e.g. IP address, ti
 
 ## Visit counting
 
-We count how many people use Apex per day, which pages they open and whether they operate something there. We set no cookies for this, store nothing in your browser and pass no data to third parties. Our server computes a checksum from your IP address, your browser identification and a random value that is new every day, so that you are counted only once per day. We do not store your IP address for this. After the day has ended, the checksums and the random value are deleted with the next counted visit, and only daily totals without any personal reference remain. The legal basis is our legitimate interest in improving Apex (Art. 6(1)(f) GDPR).
+We count how many people use Apex per day, which pages they open, whether they operate something there and whether they sync their portfolio with Trade Republic. We set no cookies for this, store nothing in your browser and pass no data to third parties. Our server computes a checksum from your IP address, your browser identification and a random value that is new every day, so that you are counted only once per day. We do not store your IP address for this. After the day has ended, the checksums and the random value are deleted with the next counted visit, and only daily totals without any personal reference remain. The legal basis is our legitimate interest in improving Apex (Art. 6(1)(f) GDPR).
 
 ## Trade Republic sync
 
