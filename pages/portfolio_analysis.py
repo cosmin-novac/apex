@@ -339,7 +339,7 @@ def _position_trades(position, transactions, prices):
         return prices[days[max(at, 0)]] if days else None
 
     return fill_missing_shares(
-        share_ledger(transactions, get_position_asset_class(position) == "bond"),
+        share_ledger(transactions, get_position_asset_class(position) == "bond", price_on),
         float(position.get("quantity") or 0), price_on)
 
 
@@ -656,6 +656,13 @@ _BENCHMARK_COLORS = {
 }
 
 
+def _source_name(source, lang):
+    """"Yahoo Finance (SAP.DE)", or that there are only the user's own trades."""
+    name = {"traderepublic": "Trade Republic", "yahoo": "Yahoo Finance",
+            "coingecko": "CoinGecko"}.get(source.get("source"))
+    return f"{name} ({source.get('symbol')})" if name else t("pa.calc_trades_only", lang)
+
+
 def calculation_details(data, windows, last_date, last_closes, lang):
     """What the comparison was calculated with, folded in below the table.
 
@@ -684,9 +691,12 @@ def calculation_details(data, windows, last_date, last_closes, lang):
             continue
         currency = fx_rates.main_currency(source.get("currency") or "EUR")[0]
         currencies.append(currency)
-        label = {"yahoo": f"Yahoo Finance ({source.get('symbol')})",
-                 "coingecko": f"CoinGecko ({source.get('symbol')})"}.get(
-                     source.get("source"), t("pa.calc_trades_only", lang))
+        label = _source_name(source, lang)
+        earlier = source.get("earlier")
+        if earlier and source.get("from"):
+            currencies.append(fx_rates.main_currency(earlier.get("currency") or "EUR")[0])
+            label = t("pa.calc_source_before", lang).format(
+                source=label, day=day(source["from"]), earlier=_source_name(earlier, lang))
         securities.append([pos.get("name") or pos.get("isin"), label, currency,
                            day(held.get("lastClose"))])
 

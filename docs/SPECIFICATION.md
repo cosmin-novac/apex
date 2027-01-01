@@ -56,11 +56,10 @@ Robustness:
 |------|---------|---------|
 | transactions_cache.json | All transactions with shares | Merged |
 | portfolio_cache.json | Final result | Overwritten |
-| price_cache_eur.json | Yahoo prices | Delta merged |
+| price_cache_eur.json | Daily closes in euro (Trade Republic, Yahoo, CoinGecko) | Delta merged |
 
 ## Known Issues
 - TR `portfolioAggregateHistory` fails → use fallback
-- Crypto has no Yahoo prices
 - German number format: "7,470352" = 7.470352 shares
 
 ## Diagnostic

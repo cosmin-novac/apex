@@ -89,17 +89,8 @@ Yahoo cannot look up US ISINs - must use ticker symbols:
 | DE0007030009 | RHM.DE | EUR (Rheinmetall) |
 | JE00B1VS3333 | PHAG.L | USD (Physical Silver) |
 
-### No Yahoo Data Available - Use Invested as Fallback
-
-| ISIN | Name | Reason |
-|------|------|--------|
-| CA2985962067 | Eureka Lithium | Small-cap Canadian, no Yahoo coverage |
-| XF000BTC0017 | Bitcoin | Crypto - no standard ticker |
-| XF000ETH0019 | Ethereum | Crypto |
-| XF000SOL0012 | Solana | Crypto |
-| XF000XRP0018 | XRP | Crypto |
-| IE0007UPSEA3 | iBonds Dec 2026 | Bond ETF near maturity |
-| XS2829810923 | Mai 2037 | German government bond |
+Daily prices come from Trade Republic first. The sources and their order are
+described in `tr_api_architecture.md`, section 5.
 
 ## Validation Example
 
