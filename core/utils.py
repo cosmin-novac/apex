@@ -29,7 +29,7 @@ def _locale(decimal, group, min_group, before, after, percent, date, date_picker
 
 
 _LOCALES = {
-    "de": _locale(",", ".", 4, "", " ¤", " %", "%d.%m.%Y", "DD/MM/YYYY",
+    "de": _locale(",", ".", 4, "", " ¤", " %", "%d.%m.%Y", "DD.MM.YYYY",
                   "Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez"),
     "en": _locale(".", ",", 4, "¤", "", "%", "%Y-%m-%d", "DD/MM/YYYY"),
     "es": _locale(",", ".", 5, "", _NB + "¤", _NB + "%", "%d/%m/%Y", "DD/MM/YYYY",
@@ -119,6 +119,11 @@ def fmt_date(value, lang="de", pattern=None):
 def date_picker_format(lang="de"):
     """display_format for a Dash date picker."""
     return _loc(lang)["date_picker"]
+
+
+def first_day_of_week(lang="de"):
+    """First column of a Dash calendar, 0 is Sunday: Monday except in the US and Portugal."""
+    return 0 if lang in ("en", "pt") else 1
 
 
 def plotly_money(lang="de", symbol="€", spec=",.0f"):

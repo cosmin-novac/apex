@@ -574,6 +574,7 @@ def layout(lang="en"):
                                     id="input-starting-date",
                                     date='2018-01-01',
                                     display_format=date_picker_format(lang),
+                                    first_day_of_week=first_day_of_week(lang),
                                     className="compact-date"
                                 ),
                             ], width=6),
