@@ -109,6 +109,70 @@ def rebase_twr_series(twr_values) -> List[float]:
     return [((1 + t / 100) / start_factor - 1) * 100 for t in twr_values]
 
 
+# The windows the page reports, in days back from the last value.
+WINDOW_DAYS = {"1D": 1, "1W": 7, "1M": 30, "3M": 90, "1Y": 365, "2Y": 365 * 2,
+               "3Y": 365 * 3, "5Y": 365 * 5, "10Y": 365 * 10}
+
+
+def year_start_index(dates, year):
+    """Position of the last value before ``year``, the base of a YTD return.
+
+    1 January itself counts as such a value: markets are closed, so a daily
+    series repeats the last close of December there. A series that starts
+    later in the year uses its first value. None if there is no value at all.
+    """
+    if not len(dates):
+        return None
+    before = int((pd.to_datetime(pd.Series(list(dates))) <= pd.Timestamp(year, 1, 1)).sum())
+    return max(0, before - 1)
+
+
+def window_returns(history: List[Dict]) -> Dict[str, Dict]:
+    """The portfolio's return over every window, the one source for the page.
+
+    {"1M": {"start", "return", "change", "missing"}, ...}. ``return`` is time
+    weighted in percent, ``change`` the gain in euro without money paid in or
+    out. Both are None when ``missing`` says why:
+      "short"   the history does not reach back that far
+      "prices"  the value at the start, or on a day money moved, rests on old
+                prices, so the result would be the gain of some other period
+    """
+    df = pd.DataFrame(history)
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+    if "invested" not in df.columns:
+        df["invested"] = df["value"]
+    growth = 1 + np.array(calculate_twr_series(df["value"].tolist(), df["invested"].tolist())) / 100
+    gain = (df["value"] - df["invested"]).to_numpy(dtype=float)
+    if "stale" in df.columns:
+        stale = df["stale"].eq(True).to_numpy()
+    else:
+        stale = np.zeros(len(df), dtype=bool)
+    moved = df["invested"].diff().abs().gt(0.01).to_numpy()
+    last = df["date"].iloc[-1]
+
+    def window(start, reaches=True):
+        row = {"start": df["date"].iloc[start], "return": None, "change": None, "missing": None}
+        days = np.arange(start + 1, len(df))
+        if not reaches:
+            row["missing"] = "short"
+        elif stale[start] or (moved[days] & stale[days - 1]).any():
+            row["missing"] = "prices"
+        elif growth[start] > 0:
+            row["return"] = float((growth[-1] / growth[start] - 1) * 100)
+            row["change"] = float(gain[-1] - gain[start])
+        return row
+
+    result = {}
+    for name, days in WINDOW_DAYS.items():
+        target = last - pd.Timedelta(days=days)
+        start = max(0, int(df["date"].searchsorted(target, side="right")) - 1)
+        result[name] = window(start, target >= df["date"].iloc[0] - pd.Timedelta(days=3))
+    result["YTD"] = window(year_start_index(df["date"], last.year))
+    result["TOTAL"] = window(0)
+    return result
+
+
 def calculate_drawdown_series(
     values: List[float],
     twr_series: Optional[List[float]] = None,

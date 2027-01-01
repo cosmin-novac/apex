@@ -172,7 +172,7 @@ def test_return_cards_compare_like_with_like(callbacks):
     cards = callbacks["update_return_metrics"](payload, "de")
     ytd_percent, _, ytd_euro, _, _, total_euro = cards[6:]
     assert ytd_euro == "+630 €"
-    assert ytd_percent == "+31,5 %"      # of the 2,000 € paid in
+    assert ytd_percent == "+25,2 %"      # 3,130 / 2,500, as in the comparison table
     assert total_euro == "+1.130 €"
 
 

@@ -4,6 +4,7 @@ Uses pytr library for actual TR API communication
 """
 
 import asyncio
+import bisect
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 import os
@@ -147,6 +148,10 @@ def _mem_drop(user_id: str, *keys: str) -> None:
         for key in keys:
             bucket.pop(key, None)
 
+
+# From this share of the portfolio value on, old prices make a day unfit as
+# the start of a return.
+STALE_SHARE = 0.05
 
 # Money the user moved into or out of the account, as opposed to what the
 # portfolio did with it. Two series are built from this: the invested line
@@ -2067,8 +2072,12 @@ class TRConnection:
             extract_isin_from_icon,
             get_prices_for_dates,
             get_prices_from_transactions,
+            has_no_market_price,
             interpolate_prices,
+            price_source,
             set_isin_mappings,
+            share_ledger,
+            stale_spans,
         )
         
         log.info("Building position histories from transaction prices (PRIMARY method)...")
@@ -2090,6 +2099,7 @@ class TRConnection:
         # Find all ISINs that have transactions and collect dates
         isins_with_transactions = set()
         all_dates = set()
+        by_isin: Dict[str, List[Dict]] = {}
         
         for txn in transactions:
             subtitle = txn.get("subtitle", "")
@@ -2103,6 +2113,7 @@ class TRConnection:
             if not isin:
                 continue
             
+            by_isin.setdefault(isin, []).append(txn)
             if subtitle in BUY_SUBTITLES or subtitle in SELL_SUBTITLES:
                 isins_with_transactions.add(isin)
                 try:
@@ -2149,6 +2160,15 @@ class TRConnection:
             except Exception as exc:
                 log.warning(f"  Market prices unavailable for {anon(name)}: {exc}")
                 closes = {}
+            # Everything in today's shares: a price paid before a split is
+            # divided by it. So are stored closes that end before the split.
+            last_close = max(closes, default="")
+            for split_day, factor in share_ledger(by_isin.get(isin, []))["splits"]:
+                known_prices = {d: p / factor if d < split_day else p
+                                for d, p in known_prices.items()}
+                if last_close < split_day:
+                    closes = {d: p / factor for d, p in closes.items()}
+
             # Execution prices win on their own dates, unless the same-day
             # market close says the raw price is from before a stock split.
             merged_prices = merge_execution_and_market_prices(
@@ -2182,277 +2202,99 @@ class TRConnection:
                         'quantity': pos.get('quantity', 0),
                         'instrumentType': pos.get('instrumentType', ''),
                         'name': name,
+                        # Where the last price was repeated for too long.
+                        'staleSpans': [] if has_no_market_price(isin)
+                                      else stale_spans(merged_prices, date_strs[-1]),
+                        'lastClose': max(closes, default=None),
+                        'priceSource': (price_source(isin) if closes else None)
+                                       or {"source": "trades", "currency": "EUR"},
+                        'noMarketPrice': has_no_market_price(isin),
                     }
         
         log.info(f"Built position histories for {len(position_histories)} instruments from transaction prices")
         return position_histories
 
     def _build_holdings_timeline(
-        self, 
+        self,
         transactions: List[Dict],
-        current_positions: List[Dict]
+        current_positions: List[Dict],
+        prices: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> Dict[str, Dict[str, float]]:
-        """Build a timeline of holdings: how many shares of each ISIN on each date.
-        
-        CRITICAL: This walks FORWARD through time, starting from empty holdings.
-        See docs/SPECIFICATION.md "CRITICAL DECISIONS" section.
-        
-        Algorithm:
-        1. Start with EMPTY holdings (we owned nothing before first transaction)
-        2. Sort transactions by date ASCENDING (oldest first)
-        3. For each transaction:
-           - Buy: add shares to holdings[isin]
-           - Sell: subtract shares from holdings[isin]
-        4. Record quantity at each date with a change
-        5. RECONCILIATION: Compare calculated vs actual holdings and apply adjustment
-           - Stock splits: Apply multiplier to all historical holdings
-           - Transfers-in with no transactions: Add position from first known date
-        
-        Args:
-            transactions: List of transactions with 'shares' field populated
-            current_positions: Current portfolio positions (ground truth)
-            
-        Returns:
-            {isin: {date_str: quantity}} - holdings at end of each date
+        """How many shares of each security were held, from each trade on.
+
+        {isin: {date: quantity}}, counted in today's shares (see
+        share_ledger). A quantity holds until the next entry, so the day a
+        position is sold carries a 0. Without it the sold shares stayed in the
+        portfolio value next to the money they had brought in.
+
+        What Trade Republic reports as held today is the truth:
+        - a trade without a share count gets one that fits it,
+        - any other difference scales the past of that position (a split that
+          was never booked),
+        - a holding without any purchase counts from the first day.
         """
-        from components.portfolio_history import extract_isin_from_icon, set_isin_mappings
-        
-        # Set up ISIN mappings from current positions (handles bonds, ISIN changes)
+        from components.portfolio_history import (
+            extract_isin_from_icon, fill_missing_shares, set_isin_mappings, share_ledger)
+
         set_isin_mappings(current_positions)
-        
-        # Build lookup for current positions (to identify bonds)
-        pos_lookup = {p.get('isin', ''): p for p in current_positions}
-        
-        # Transaction subtitles for buys and sells
-        # Include Fusion (merger) and Tausch (exchange) as buys
-        BUY_SUBTITLES = {'Kauforder', 'Sparplan ausgeführt', 'Limit-Buy-Order', 
-                         'Bonusaktien', 'Aktiensplit', 'Spin-off', 'Fusion', 'Tausch'}
-        SELL_SUBTITLES = {'Verkaufsorder', 'Limit-Sell-Order', 'Stop-Sell-Order', 
-                          'Reverse Split'}
-        
-        # Collect all share changes: [(date, isin, delta)]
-        share_changes: List[Tuple[str, str, float]] = []
-        
-        for txn in transactions:
-            subtitle = txn.get('subtitle', '')
-            icon = txn.get('icon', '')
-            title = txn.get('title', '')  # For name-based ISIN lookup
-            timestamp = txn.get('timestamp', '')
-            shares = txn.get('shares')
-            amount = txn.get('amount')
-            
-            if not timestamp:
-                continue
-            
-            date_str = timestamp[:10]
-            isin = extract_isin_from_icon(icon, title)  # Pass title for name-based lookup
-            if not isin:
-                continue
-            
-            # Handle bonds: they have shares=None but we can use amount as nominal value
-            # Bonds are identified by 'bondissuer' in icon or instrumentType='bond'
-            is_bond = 'bondissuer' in str(icon) or pos_lookup.get(isin, {}).get('instrumentType') == 'bond'
-            
-            if shares is not None:
-                shares = float(shares)
-            elif is_bond and amount is not None and subtitle in BUY_SUBTITLES:
-                # For bonds: the amount (negative for purchase) approximates nominal value
-                # Bond "quantity" in TR is the nominal value (e.g., 10543.18 EUR)
-                shares = abs(float(amount))
-                log.info(f"Bond {anon(title)}: using the booked amount as its nominal value")
-            elif is_bond and amount is not None and subtitle in SELL_SUBTITLES:
-                shares = abs(float(amount))
-            else:
-                continue  # Skip if no shares info
-            
-            if subtitle in BUY_SUBTITLES:
-                share_changes.append((date_str, isin, shares))
-            elif subtitle in SELL_SUBTITLES:
-                share_changes.append((date_str, isin, -shares))
-        
-        if not share_changes:
-            log.warning("No share changes found in transactions")
-            # Fall back to current positions for today only
-            today = datetime.now().strftime('%Y-%m-%d')
-            timeline = {}
-            for pos in current_positions:
-                isin = pos.get('isin', '')
-                qty = pos.get('quantity', 0)
-                if isin and qty > 0:
-                    timeline[isin] = {today: qty}
-            return timeline
-        
-        # Sort by date ASCENDING (oldest first) - FORWARD walk
-        share_changes.sort(key=lambda x: x[0])
-        
-        # Get all unique dates plus today
-        all_dates = sorted(set(date for date, _, _ in share_changes))
         today = datetime.now().strftime('%Y-%m-%d')
-        if today not in all_dates:
-            all_dates.append(today)
-            all_dates.sort()
-        
-        # Group changes by date: {date: {isin: total_delta}}
-        changes_by_date: Dict[str, Dict[str, float]] = {}
-        for date_str, isin, delta in share_changes:
-            if date_str not in changes_by_date:
-                changes_by_date[date_str] = {}
-            changes_by_date[date_str][isin] = changes_by_date[date_str].get(isin, 0) + delta
-        
-        # Walk FORWARD: start from empty, accumulate holdings
-        current_holdings: Dict[str, float] = {}  # {isin: quantity}
-        holdings_timeline: Dict[str, Dict[str, float]] = {}  # {isin: {date: quantity}}
-        
-        for date_str in all_dates:
-            # Apply changes for this date
-            if date_str in changes_by_date:
-                for isin, delta in changes_by_date[date_str].items():
-                    old_qty = current_holdings.get(isin, 0)
-                    new_qty = max(0, old_qty + delta)  # Can't go negative
-                    current_holdings[isin] = new_qty
-            
-            # Record current holdings at end of this date
-            for isin, qty in current_holdings.items():
-                if qty > 0:
-                    if isin not in holdings_timeline:
-                        holdings_timeline[isin] = {}
-                    holdings_timeline[isin][date_str] = qty
-        
-        # RECONCILIATION: Compare final holdings to current_positions (ground truth from TR)
-        current_from_tr: Dict[str, float] = {}
-        isin_to_name: Dict[str, str] = {}
-        for pos in current_positions:
-            isin = pos.get('isin', '')
-            qty = pos.get('quantity', 0)
-            name = pos.get('name', isin)
-            if isin and qty > 0:
-                current_from_tr[isin] = qty
-                isin_to_name[isin] = name
-        
-        # Identify mismatches and categorize them
-        mismatches = []
-        adjustments_needed = []
-        
-        for isin in set(current_holdings.keys()) | set(current_from_tr.keys()):
-            calculated = current_holdings.get(isin, 0)
-            actual = current_from_tr.get(isin, 0)
-            
-            if abs(calculated - actual) > 0.001:  # Allow small float errors
-                name = isin_to_name.get(isin, isin)
-                mismatches.append({
-                    'isin': isin,
-                    'name': name,
-                    'calculated': calculated,
-                    'actual': actual,
-                })
-                
-                if calculated > 0 and actual > 0:
-                    # Case 1: Both exist but differ - likely stock split
-                    # Apply ratio to all historical holdings
-                    ratio = actual / calculated
-                    adjustments_needed.append({
-                        'isin': isin,
-                        'type': 'ratio',
-                        'ratio': ratio,
-                        'reason': f"Stock split/adjustment (ratio {ratio:.2f}x)",
-                    })
-                elif calculated == 0 and actual > 0:
-                    # Case 2: Position exists but no transactions - transfer in OR ISIN change
-                    # Check if there's a "ghost" position with same quantity under different ISIN
-                    # (ISIN change from corporate restructuring)
-                    matched_old_isin = None
-                    for old_isin, old_qty in current_holdings.items():
-                        if old_isin not in current_from_tr and abs(old_qty - actual) < 0.01:
-                            # Found a match - old ISIN has same quantity as new position
-                            matched_old_isin = old_isin
-                            break
-                    
-                    if matched_old_isin:
-                        # ISIN change detected - transfer history from old to new
-                        adjustments_needed.append({
-                            'isin': isin,
-                            'type': 'isin_change',
-                            'old_isin': matched_old_isin,
-                            'quantity': actual,
-                            'reason': f"ISIN changed from {matched_old_isin}",
-                        })
-                    else:
-                        # True transfer-in with no prior transactions
-                        adjustments_needed.append({
-                            'isin': isin,
-                            'type': 'add_position',
-                            'quantity': actual,
-                            'reason': "Transfer-in (no purchase transactions)",
-                        })
-                elif calculated > 0 and actual == 0:
-                    # Case 3: Calculated holdings but position is gone - sold/transferred out
-                    # OR could be an old ISIN that got replaced (handled by isin_change above)
-                    pass
-        
-        # Log mismatches before adjustment
-        if mismatches:
-            log.info(f"Holdings reconciliation needed ({len(mismatches)} positions):")
-            for m in mismatches[:5]:
-                log.info(f"  {anon(m['isin'])}: computed holding does not match the account")
-            if len(mismatches) > 5:
-                log.info(f"  ... and {len(mismatches) - 5} more")
-        
-        # Apply adjustments
-        for adj in adjustments_needed:
-            isin = adj['isin']
-            
-            if adj['type'] == 'ratio':
-                # Apply ratio to all historical holdings for this ISIN
-                ratio = adj['ratio']
-                if isin in holdings_timeline:
-                    for date_str in holdings_timeline[isin]:
-                        holdings_timeline[isin][date_str] *= ratio
-                    log.info(f"  Applied {ratio:.2f}x ratio to {anon(isin)} ({adj['reason']})")
-                # Update current_holdings too
-                if isin in current_holdings:
-                    current_holdings[isin] *= ratio
-            
-            elif adj['type'] == 'isin_change':
-                # Transfer history from old ISIN to new ISIN
-                old_isin = adj['old_isin']
-                if old_isin in holdings_timeline:
-                    holdings_timeline[isin] = holdings_timeline.pop(old_isin)
-                    log.info(f"  Transferred history from {anon(old_isin)} to {anon(isin)} ({adj['reason']})")
-                # Update current_holdings
-                if old_isin in current_holdings:
-                    current_holdings[isin] = current_holdings.pop(old_isin)
-                    
-            elif adj['type'] == 'add_position':
-                # Add position starting from first date in portfolio (approximation)
-                quantity = adj['quantity']
-                # Find earliest date in the timeline
-                if all_dates:
-                    first_date = all_dates[0]
-                    if isin not in holdings_timeline:
-                        holdings_timeline[isin] = {}
-                    # Add position from first date onwards
-                    for date_str in all_dates:
-                        holdings_timeline[isin][date_str] = quantity
-                    current_holdings[isin] = quantity
-                    log.info(f"  Added a transferred-in holding of {anon(isin)} from {first_date} ({adj['reason']})")
-        
-        # Final validation after adjustments
-        final_mismatches = []
-        for isin in set(current_holdings.keys()) | set(current_from_tr.keys()):
-            calculated = current_holdings.get(isin, 0)
-            actual = current_from_tr.get(isin, 0)
-            if abs(calculated - actual) > 0.001 and actual > 0:  # Only care about current positions
-                final_mismatches.append(f"{isin}: calculated={calculated:.4f}, actual={actual:.4f}")
-        
-        if final_mismatches:
-            log.warning(f"⚠️ {len(final_mismatches)} positions still mismatched after reconciliation")
-        else:
-            log.info(f"✅ Holdings reconciliation complete - all current positions match!")
-        
-        log.info(f"Built holdings timeline for {len(holdings_timeline)} ISINs over {len(all_dates)} dates")
-        
-        return holdings_timeline
-    
+        bonds = {p.get('isin') for p in current_positions if p.get('instrumentType') == 'bond'}
+        held_now = {p.get('isin'): float(p.get('quantity') or 0) for p in current_positions
+                    if p.get('isin') and float(p.get('quantity') or 0) > 0}
+
+        by_isin: Dict[str, List[Dict]] = {}
+        for txn in transactions:
+            isin = extract_isin_from_icon(txn.get('icon', ''), txn.get('title', ''))
+            if isin:
+                by_isin.setdefault(isin, []).append(txn)
+
+        timeline: Dict[str, Dict[str, float]] = {}
+        for isin, txns in by_isin.items():
+            is_bond = isin in bonds or any('bondissuer' in str(x.get('icon')) for x in txns)
+            series = (prices or {}).get(isin) or {}
+            days = sorted(series)
+
+            def price_on(day):
+                at = bisect.bisect_right(days, day) - 1
+                return series[days[max(at, 0)]] if days else None
+
+            trades = fill_missing_shares(
+                share_ledger(txns, is_bond), held_now.get(isin, 0.0), price_on)
+            steps, quantity = {}, 0.0
+            for day, shares, _ in trades:
+                quantity = max(0.0, quantity + shares)
+                # A rest from rounding is no holding.
+                steps[day] = quantity if quantity > 1e-6 else 0.0
+            if not steps:
+                continue
+            actual = held_now.get(isin, 0.0)
+            if quantity > 1e-6 and actual > 0 and abs(quantity - actual) > 0.001:
+                log.info("  %s: computed holding scaled to the account", anon(isin))
+                steps = {day: q * actual / quantity for day, q in steps.items()}
+            timeline[isin] = steps
+
+        # Held today without a purchase.
+        first_day = min((min(steps) for steps in timeline.values()), default=today)
+        renamed = set()
+        for isin, actual in held_now.items():
+            if (timeline.get(isin) or {today: 0.0})[max(timeline.get(isin) or {today: 0.0})] > 0:
+                continue
+            old = next((other for other, steps in timeline.items()
+                        if other not in held_now and other not in renamed
+                        and steps[max(steps)] > 0
+                        and abs(steps[max(steps)] - actual) < 0.01), None)
+            if old:
+                # The security got a new ISIN. Its past and its prices stay
+                # under the old one, and today counts the new one.
+                renamed.add(old)
+                timeline[old][today] = 0.0
+                timeline.setdefault(isin, {})[today] = actual
+            else:
+                timeline.setdefault(isin, {})[first_day] = actual
+
+        log.info(f"Built holdings timeline for {len(timeline)} ISINs")
+        return timeline
+
     def _validate_sync_completeness(
         self,
         transactions: List[Dict],
@@ -2583,6 +2425,7 @@ class TRConnection:
             'Bardividende', 'Dividende',  # Dividends
             'Zinszahlung', 'Festzins',    # Interest
             'Verkaufsorder', 'Limit-Sell-Order', 'Stop-Sell-Order',  # Sales
+            'Tilgung',                    # Repaid bond
         }
         
         # Subtitles that decrease cash (purchases)
@@ -2626,9 +2469,9 @@ class TRConnection:
             elif subtitle in CASH_OUTFLOWS and amount < 0:
                 cash_flows.append((date_str, amount))  # Amount is negative for purchases
             
-            # === Taxes (reduces cash) ===
-            elif subtitle == 'Vorabpauschale' and amount < 0:
-                cash_flows.append((date_str, amount))  # Tax payment reduces cash
+            # === Taxes (a correction can go either way) ===
+            elif subtitle == 'Vorabpauschale' or title == 'Steuerkorrektur':
+                cash_flows.append((date_str, amount))
         
         if not cash_flows:
             return {}
@@ -2692,12 +2535,11 @@ class TRConnection:
         Returns:
             List of {date, invested, value} dicts sorted by date
         """
+        from components.portfolio_history import in_spans
+
         if not position_histories:
             log.warning("No position histories - cannot calculate market values")
             return self._build_history_from_transactions(transactions, current_total)
-        
-        # STEP 1: Build holdings timeline
-        holdings_timeline = self._build_holdings_timeline(transactions, current_positions)
         
         # STEP 1b: Build cash timeline
         cash_timeline = self._build_cash_timeline(transactions, current_cash)
@@ -2713,6 +2555,12 @@ class TRConnection:
             for point in data.get('history', []):
                 price_lookup[isin][point['date']] = point['price']
         
+        # STEP 2b: Build holdings timeline
+        holdings_timeline = self._build_holdings_timeline(
+            transactions, current_positions, price_lookup)
+        stale_spans = {isin: data.get('staleSpans') or []
+                       for isin, data in position_histories.items()}
+
         # STEP 3: Determine the date range
         # Start from the FIRST deposit (when the user actually started investing)
         # Don't show history for dates before the first capital was added
@@ -2792,6 +2640,7 @@ class TRConnection:
 
             # Market value: sum(quantity × price) for each position
             securities_value = 0.0
+            stale_value = 0.0
             for isin in all_isins:
                 quantity = quantity_at[isin](date_str) if isin in quantity_at else None
                 if not quantity or quantity <= 0:
@@ -2799,6 +2648,8 @@ class TRConnection:
                 price = price_at[isin](date_str) if isin in price_at else None
                 if price and price > 0:
                     securities_value += quantity * price
+                    if in_spans(date_str, stale_spans.get(isin)):
+                        stale_value += quantity * price
 
             # Total portfolio value = securities + cash
             # Cash should be positive (it's an asset)
@@ -2811,6 +2662,10 @@ class TRConnection:
                     'invested': round(invested, 2),
                     'value': round(total_value, 2) if total_value > 0 else round(invested, 2),
                 })
+                # A day whose value rests on old prices. Returns measured from
+                # it would show gains of months as the gain of one day.
+                if stale_value > STALE_SHARE * total_value:
+                    history[-1]['stale'] = True
         
         # STEP 5: Ensure today has the accurate live value from TR
         # The live figure covers the securities only. Every earlier day counts
@@ -2818,8 +2673,19 @@ class TRConnection:
         # Without it the chart fell by the whole cash balance on the last day.
         if history:
             live_value = round(current_total + max(0, cash_at(today) or 0.0), 2)
+            held_now = {p.get('isin') for p in current_positions}
             if history[-1]['date'] == today:
                 history[-1]['value'] = live_value
+                # Live prices, so today is never a day of old ones.
+                history[-1].pop('stale', None)
+                # Shares that left without a sale, moved to another bank for
+                # example, took their value along. That is money taken out,
+                # not a loss.
+                left = sum((quantity_at[isin](today) or 0) * (price_at[isin](today) or 0)
+                           for isin in quantity_at
+                           if isin not in held_now and isin in price_at)
+                if left > 0 and current_positions:
+                    history[-1]['invested'] = round(history[-1]['invested'] - left, 2)
             else:
                 history.append({
                     'date': today,

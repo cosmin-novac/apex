@@ -100,7 +100,7 @@ For each ISIN and each history date, we fetch the closing price:
 
 ```python
 def get_prices_for_dates(isin, name, dates):
-    # 1. Check cache (~/.pytr/price_cache.json)
+    # 1. Check cache (~/.pytr/price_cache_eur.json)
     # 2. For missing dates, download from Yahoo Finance
     # 3. Cache new prices for future use
     return {date: price, ...}
@@ -204,7 +204,7 @@ This effectively tracks the **growth factor** of your investment over time.
 
 ## Caching Strategy
 
-### Price Cache (`~/.pytr/price_cache.json`)
+### Price Cache (`~/.pytr/price_cache_eur.json`)
 ```json
 {
   "IE00B5BMR087": {

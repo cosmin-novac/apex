@@ -56,7 +56,7 @@ Robustness:
 |------|---------|---------|
 | transactions_cache.json | All transactions with shares | Merged |
 | portfolio_cache.json | Final result | Overwritten |
-| price_cache.json | Yahoo prices | Delta merged |
+| price_cache_eur.json | Yahoo prices | Delta merged |
 
 ## Known Issues
 - TR `portfolioAggregateHistory` fails → use fallback
