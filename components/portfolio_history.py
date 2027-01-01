@@ -217,6 +217,22 @@ def extract_isin_from_icon(icon: str, title: str = None) -> Optional[str]:
     return None
 
 
+def booking_isin(txn: Dict) -> Optional[str]:
+    """The security a booking is about.
+
+    The icon is not enough: bonds and certificates can carry the logo of the
+    company behind them, so the purchase of an Apple bond looked like one of
+    the Apple share. The details of a booking name the security itself, and
+    the sync keeps that as ``instrumentIsin``.
+    """
+    return txn.get("instrumentIsin") or extract_isin_from_icon(
+        txn.get("icon") or "", txn.get("title"))
+
+
+def is_bond_booking(txn: Dict) -> bool:
+    return "bondissuer" in str(txn.get("icon")) or txn.get("instrumentType") == "bond"
+
+
 # A close counts for the days after it until the next one. Ten days covers the
 # longest holidays; anything older is not the price of that day.
 MAX_PRICE_AGE = timedelta(days=10)
@@ -625,10 +641,8 @@ def get_prices_from_transactions(transactions: List[Dict], positions: List[Dict]
         if subtitle not in BUY_SUBTITLES and subtitle not in SELL_SUBTITLES:
             continue
         
-        # Get ISIN from icon field (with title fallback for bonds)
-        icon = txn.get("icon", "")
-        title = txn.get("title", "")
-        isin = extract_isin_from_icon(icon, title)
+        # The security that was traded
+        isin = booking_isin(txn)
         if not isin:
             continue
         
@@ -637,7 +651,7 @@ def get_prices_from_transactions(transactions: List[Dict], positions: List[Dict]
         shares = float(txn.get("shares", 0) or 0)
         
         # Check if this is a bond
-        is_bond = 'bondissuer' in str(icon) or pos_lookup.get(isin, {}).get('instrumentType') == 'bond'
+        is_bond = is_bond_booking(txn) or pos_lookup.get(isin, {}).get('instrumentType') == 'bond'
         
         if is_bond:
             # For bonds: quantity = nominal value in EUR, so price = 1.0
@@ -769,7 +783,7 @@ def build_portfolio_history_from_transactions(
         if not timestamp or shares <= 0:
             continue
         
-        isin = extract_isin_from_icon(icon)
+        isin = txn.get("instrumentIsin") or extract_isin_from_icon(icon)
         if not isin:
             continue
         
@@ -971,7 +985,7 @@ def build_portfolio_history(
         except:
             continue
         
-        isin = extract_isin_from_icon(icon)
+        isin = txn.get("instrumentIsin") or extract_isin_from_icon(icon)
         if not isin:
             continue
         

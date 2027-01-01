@@ -21,6 +21,10 @@
 10. UPDATE POSITIONS → recalculate currentPrice, value, profit from transaction prices
 ```
 
+Which security a booking is about stands in its details (`instrumentDetail`), not in its icon:
+bonds and certificates can carry the logo, and with it the ISIN, of a company's share. Use
+`booking_isin(txn)` in `components/portfolio_history.py`, never the icon alone.
+
 ## Key Rules
 - Shares from TR, NEVER calculate from amount/price
 - Prices from transaction: `price = amount / shares` (exact EUR execution price)

@@ -32,7 +32,7 @@ from components import fx_rates
 from components.benchmark_data import get_benchmark_data, data_version, series_info, BENCHMARKS
 from components.performance_calc import window_returns, year_start_index
 from components.portfolio_history import (
-    END_SUBTITLES, extract_isin_from_icon, fill_missing_shares, in_spans, share_ledger)
+    END_SUBTITLES, booking_isin, fill_missing_shares, in_spans, share_ledger)
 from components.i18n import t, get_lang
 from components import auth
 from core import utils as cu
@@ -468,8 +468,7 @@ def classify_activity(title_raw, subtitle_raw, lang):
 
 def txn_isin(txn):
     """The instrument of a transaction, or "" if it has none."""
-    return (extract_isin_from_icon(txn.get("icon") or "", txn.get("title"))
-            or txn.get("isin") or txn.get("instrumentId") or "")
+    return (booking_isin(txn) or txn.get("isin") or txn.get("instrumentId") or "")
 
 
 def parse_amount(value):
@@ -2682,8 +2681,6 @@ def register_callbacks(app):
                 not ctx.triggered[0].get("value"):
             raise PreventUpdate
 
-        from components.portfolio_history import extract_isin_from_icon
-
         lang = get_lang(lang_data)
         isin = trig.get("isin", "")
         try:
@@ -2703,8 +2700,7 @@ def register_callbacks(app):
                 return 0.0
 
         matching = [txn for txn in transactions
-                    if extract_isin_from_icon(txn.get("icon", ""),
-                                              txn.get("title")) == isin]
+                    if booking_isin(txn) == isin]
         matching.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
         if not matching:
             return True, title, html.Div(t("pa.no_trades", lang),
